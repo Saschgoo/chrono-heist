@@ -266,7 +266,7 @@ def check_static():
         ("Bewegungsreduktion schaltet neue CSS-Animationen ab", "#coach.pop,#result .card,#goals .on svg,#goldBadge.on,.btn.hot{animation:none}" in html),
         ("Keine Google-Fonts-Referenz", "fonts.googleapis.com" not in html),
         ("viewport-fit=cover vorhanden", "viewport-fit=cover" in html),
-        ("sw.js registriert & v8 Cache", "sw.js" in html and "chrono-heist-v8" in sw),
+        ("sw.js registriert & v9 Cache", "sw.js" in html and "chrono-heist-v9" in sw),
         ("Capacitor Haptics/Preferences Bridge", "Preferences" in html and "Haptics" in html),
         ("Capacitor webDir == 'www'", cap.get("webDir") == "www"),
         ("manifest ohne kombiniertes 'any maskable'", all(ic.get("purpose") != "any maskable" for ic in man.get("icons", []))),
@@ -821,8 +821,21 @@ def job_flow(width, height):
           const out = [], ok = (c, m) => out.push([!!c, m]), $id = i => document.getElementById(i), H = innerHeight, WW = innerWidth;
           const sleep = ms => new Promise(r => setTimeout(r, ms));
           const until = async f => { const t0 = performance.now(); while (!EV(f)) { if (performance.now() - t0 > 20000) throw new Error('Zeit um: ' + f); await sleep(8); } };
+          // Ergebniskarte fährt ein: erst messen, wenn sie wirklich steht
+          const settled = async () => { await sleep(30); await Promise.all(document.querySelector('#result .card').getAnimations().map(a => a.finished.catch(() => {}))); };
           const vis = i => { const e = $id(i); return !!e && e.getClientRects().length > 0; };
           const fits = i => { const r = $id(i).getBoundingClientRect(); return r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= WW + 1 && r.bottom <= H + 1; };
+          let small = where => { const bad = [...document.querySelectorAll('button')].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').map(b => {
+              const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'), g = b.classList.contains('gchip') ? [4, 10] : [0, 0];
+              return [b.id || b.className || b.textContent, r.width + g[0], r.height + g[1], r.left, r.right]; }).filter(([, w, h, l, r]) => w < 43.9 || h < 43.9 || l < -1 || r > WW + 1);
+            ok(!bad.length, 'Alle Tasten >= 44px und im Bild: ' + where + (bad.length ? ' ' + JSON.stringify(bad.slice(0, 4)) : '')); };
+          const checkBtn = small, holder = 'button,.ach-item,.card';
+          const text = where => { const bad = []; for (const e of document.querySelectorAll('button,button *,.card *')) {
+              if (!e.getClientRects().length || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+              const box = e.closest(holder).getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect();
+              if (r.right > box.right + 1 || r.left < box.left - 1 || r.right > WW + 1 || (getComputedStyle(e).overflowX === 'hidden' && (r.right > e.getBoundingClientRect().right + 1 || r.bottom > e.getBoundingClientRect().bottom + 1))) bad.push(e.textContent.trim().slice(0, 30)); }
+            ok(!bad.length, 'Kein Text abgeschnitten: ' + where + (bad.length ? ' ' + JSON.stringify(bad.slice(0, 4)) : '')); };
+          small = where => { checkBtn(where); text(where); };
         """
         rows = cdp.eval_js("(async () => {" + helpers + r"""
           ok(['startBtn', 'helpBtn'].every(vis) && !['lv', 'dailyBtn', 'vaultBtn', 'achBtn', 'importBtn', 'fbBtn', 'heatBtn'].some(vis), 'Erstspieler-Menü: nur Startknopf und Hilfe');
@@ -841,11 +854,11 @@ def job_flow(width, height):
           const ds = [...document.querySelectorAll('#goals div')].map(d => parseFloat(d.style.getPropertyValue('--d'))), gd = parseFloat($id('goldBadge').style.getPropertyValue('--d'));
           ok(ds[0] < ds[1] && ds[1] < ds[2] && ds[2] < gd && gd < 1.2, 'Sterne nacheinander, Blitz-Coup zuletzt (' + [...ds, gd].join(' / ') + ' s)');
           EV('menu()'); ok(vis('startBtn') && /Klon/.test($id('startBtn').textContent) && vis('fbBtn'), 'Menü nach Level 1: führt zum ersten Klon, Feedback erreichbar');
-          p = playLevel(1); await until('mode==="ready"&&!clones.length&&li===1'); await sleep(20);
+          p = playLevel(1); await until('(mode==="ready"||mode==="run")&&!clones.length&&li===1'); await sleep(20);
           ok(/Schalter/.test($id('coach').textContent) && clear(), 'Level 2: Hinweis auf den Schalter, Portal frei');
           await until('sim.press[0]&&!clones.length'); await sleep(20); ok(/Rewind/.test($id('coach').textContent), 'Level 2: Hinweis auf Rewind');
-          await until('mode==="ready"&&clones.length===1'); ok(EV('!!spawn&&ringFx.length>=3') && /Das bist du/.test($id('coach').textContent), 'Klon löst sich sichtbar aus dir');
-          await p; await sleep(60);
+          await until('clones.length===1&&!!spawn'); ok(EV('!!spawn&&ringFx.length>=3') && /Das bist du/.test($id('coach').textContent), 'Klon löst sich sichtbar aus dir');
+          await p; await settled();
           ok(vis('giftBtn') && fits('giftBtn') && fits('rNext') && fits('rAgain'), 'Nach dem ersten Klon: Tresor-Geschenk auf der Ergebniskarte');
           $id('giftBtn').click(); await sleep(40); ok(vis('vaultModal') && EV('save.vault.tokens>=1'), 'Geschenk öffnet den Slot mit Gratis-Token');
           $id('vaultClose').click(); EV('menu()'); await sleep(40);
@@ -875,7 +888,7 @@ def job_flow(width, height):
           EV('customLevel={...LEVELS[0],ready:false};loadLevel(customLevel,"custom",-1);sim.got=[true];win()'); ok(heat() === '[10,"",3]', 'Serie: eigene Tresore zählen nicht');
           EV('save.heat={n:-3,best:"x",done:[1,"c1"],risk:7};normalizeSave()'); ok(EV('JSON.stringify(save.heat)') === '{"n":0,"best":0,"done":["c1"],"risk":"","day":""}', 'Serie: kaputter Spielstand wird bereinigt');
 
-          EV('resetHeat()'); await EV('fin(2,{t:Math.round(LEVELS[2].gold*60)+11})'); await until('mode==="result"'); await sleep(320);
+          EV('resetHeat()'); await EV('fin(2,{t:Math.round(LEVELS[2].gold*60)+11})'); await until('mode==="result"'); await settled();
           ok($id('goldBadge').textContent === 'Nur 0,19 s zu Gold. Jetzt knacken!' && $id('rAgain').textContent === 'Gold holen' && $id('rAgain').classList.contains('hot'), 'Knapp an Gold vorbei: „' + $id('goldBadge').textContent + '“');
           const card = document.querySelector('#result .card').getBoundingClientRect(); EV('toast("Probe")'); await sleep(250); const tr = $id('toast').getBoundingClientRect();
           ok(card.top >= 0 && ['rShare', 'rReplay', 'rAgain', 'rNext'].every(fits), 'Ergebniskarte vollständig im Bild, Knöpfe >= 44px');
@@ -898,17 +911,6 @@ def job_flow(width, height):
           ok(r4 <= 2 && EV('clones.length===1'), 'Neue Eingabe überspringt das Zurückspulen (' + r4 + ' Tick)');
           return out; })()""", await_promise=True)
         rows += cdp.eval_js("(async () => {" + helpers + r"""
-          let small = where => { const bad = [...document.querySelectorAll('button')].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').map(b => {
-              const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'), g = b.classList.contains('gchip') ? [4, 10] : [0, 0];
-              return [b.id || b.className || b.textContent, r.width + g[0], r.height + g[1], r.left, r.right]; }).filter(([, w, h, l, r]) => w < 43.9 || h < 43.9 || l < -1 || r > WW + 1);
-            ok(!bad.length, 'Alle Tasten >= 44px und im Bild: ' + where + (bad.length ? ' ' + JSON.stringify(bad.slice(0, 4)) : '')); };
-          const checkBtn = small, holder = 'button,.ach-item,.card';
-          const text = where => { const bad = []; for (const e of document.querySelectorAll('button,button *,.card *')) {
-              if (!e.getClientRects().length || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
-              const box = e.closest(holder).getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect();
-              if (r.right > box.right + 1 || r.left < box.left - 1 || r.right > WW + 1 || (getComputedStyle(e).overflowX === 'hidden' && (r.right > e.getBoundingClientRect().right + 1 || r.bottom > e.getBoundingClientRect().bottom + 1))) bad.push(e.textContent.trim().slice(0, 30)); }
-            ok(!bad.length, 'Kein Text abgeschnitten: ' + where + (bad.length ? ' ' + JSON.stringify(bad.slice(0, 4)) : '')); };
-          small = where => { checkBtn(where); text(where); };
           EV('save.stars={0:7,1:7};save.heat={n:3,best:3,day:"",done:[],risk:""};save.pt={c0:{a:1,r:0,w:1,g:0,s:1,d:0}};menu()'); small('Menü');
           EV('openAchModal()'); small('Trophäen'); EV('$("achModal").hidden=true;openTutModal()'); small('Anleitung'); EV('closeTutModal()');
           for (const t of ['slot', 'mem', 'quest']) { EV('openVaultModal("' + t + '")'); small('Tresor ' + t); }
@@ -920,6 +922,45 @@ def job_flow(width, height):
           ok(!covered.length, 'Gadget-Leiste verdeckt in keinem Level Portal oder Beute' + (covered.length ? ': ' + covered.join(', ') : ''));
           EV('save.ctrl="dpad";load(1);clones=[{p:sim.rec,bait:false}];begin()'); small('Spielfeld mit Steuerkreuz und Klon'); EV('save.ctrl="stick";save.inv={time:0,shield:0,trace:0,slow:0};load(1);openPause()'); small('Pause'); EV('closePause()');
           EV('load(5);sim.over="timeout";showCaught(true)'); small('Zeit um'); await EV('fin(3)'); await until('mode==="result"'); await sleep(1500); small('Ergebnis'); // erst nach dem Blitz-Coup-Knall messen
+          return out; })()""", await_promise=True)
+        load_ui_bot(cdp, base)  # frische Seite: der Bot hatte die Eingabe übernommen
+        rows += cdp.eval_js("(async () => {" + helpers + r"""
+          EV('save.stars={0:7,1:7}');
+          EV('window.quests=buildDailyQuests;window.dkey=todayKey;save.heat={n:0,best:0,day:"",done:[],risk:""};menu()');
+          const badDays = []; for (const tech of [0, 1]) { EV('save.stars[11]=' + tech); for (let i = 0; i < 1500; i++) { const k = dkey(new Date(2026, 11, 25 + i)), ids = quests(k).map(q => q.id); if (ids.length !== 3 || ids.some(x => !x) || new Set(ids).size !== 3) badDays.push(k); } }
+          ok(!badDays.length, 'Quests: an 1500 Tagen immer 3 verschiedene ' + badDays.slice(0, 3).join(', '));
+          EV('{const q=buildDailyQuests(todayKey());q[0].claimed=true;q[0].prog=1;save.vault.date=todayKey();save.vault.quests=[q[0],{...q[1]},{...q[1]}];normalizeSave();ensureVaultToday()}');
+          ok(EV('save.vault.quests.length===3&&new Set(save.vault.quests.map(q=>q.id)).size===3&&save.vault.quests[0].claimed'), 'Quests: beschädigte Tagesliste wird repariert, Abgeholtes bleibt');
+
+          $id('importBtn').click(); $id('tabBuild').click(); await sleep(40);
+          const cx = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }), cx2 = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+          $id('importInput').dispatchEvent(cx); $id('stage').dispatchEvent(cx2);
+          ok(!cx.defaultPrevented && cx2.defaultPrevented && getComputedStyle($id('importInput')).userSelect !== 'none', 'Code-Feld: Einfügen per Kontextmenü möglich, Spielfeld bleibt geschützt');
+          EV('ed.drones=[]'); [...document.querySelectorAll('#edPal button')].find(b => b.dataset.tool === '@').click();
+          const cv = $id('edCv'), q = cv.getBoundingClientRect(), d = cv.dataset, pt = { bubbles: true, clientX: q.left + +d.ox + 4.5 * d.cell, clientY: q.top + +d.oy + 7.5 * d.cell, pointerId: 1 };
+          cv.dispatchEvent(new PointerEvent('pointerdown', pt)); cv.dispatchEvent(new PointerEvent('pointerup', pt));
+          EV('{const o=Sim.prototype.step;let n=0;window.unguard=()=>{Sim.prototype.step=o};Sim.prototype.step=function(a,b){if(this.over&&++n>5000)throw new Error("Endlosschleife");return o.call(this,a,b);}}');
+          $id('edPlay').click(); await sleep(40); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowLeft' })); await until('mode==="caught"'); dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowLeft' }));
+          $id('cYes').click(); await until('mode==="ready"&&clones.length===1');
+          const b = $id('bar').getBoundingClientRect(), bp = { bubbles: true, clientX: b.left + b.width / 2, clientY: b.top + 2, pointerId: 2 };
+          $id('bar').dispatchEvent(new PointerEvent('pointerdown', bp)); $id('bar').dispatchEvent(new PointerEvent('pointerup', bp));
+          ok(EV('L.drones.length===1&&scrubTick>0&&scrubHist.length===L.loop+1'), 'Klon-Vorschau friert nicht ein, wenn eine Drohne den Start sieht'); EV('unguard()');
+
+          const today = EV('dailyLevelIndex(todayKey())'), other = (today + 1) % 7;
+          EV('save.daily={done:{},streak:0,lastDate:""};watchMeta={k:"d",i:' + other + '}'); $id('wPlay').click(); EV('sim.got=sim.got.map(()=>true);sim.tick=100;win()');
+          ok(EV('L.name===DAILY_LEVELS[' + other + '].name&&!Object.keys(save.daily.done).length'), 'Fremdes Tages-Replay zählt nicht als heutiger Tages-Coup');
+          EV('watchMeta={k:"d",i:' + today + '}'); $id('wPlay').click(); EV('sim.got=sim.got.map(()=>true);sim.tick=100;win()'); ok(EV('!!save.daily.done[todayKey()]&&save.daily.streak===1'), 'Heutiges Tages-Replay zählt weiterhin');
+          EV('{const y=yesterdayKey(),v=dayBefore(y);save.daily={done:{[v]:{stars:7,best:100}},streak:5,lastDate:v};loadDaily();dailyKey=y;sim.got=sim.got.map(()=>true);sim.tick=100;win()}');
+          ok(EV('save.daily.streak===6&&save.daily.lastDate===yesterdayKey()') && EV('dayBefore("2027-03-01")==="2027-02-28"&&dayBefore("2027-01-01")==="2026-12-31"'), 'Tagesserie übersteht einen Sieg nach Mitternacht');
+          EV('save.heat={n:7,best:7,day:yesterdayKey(),done:["d9"],risk:"d9"};menu()'); ok(EV('save.heat.n===7&&!save.heat.risk'), 'Heist-Serie: Wackeln am gestrigen Tages-Coup verfällt');
+          EV('save.heat={n:7,best:7,day:yesterdayKey(),done:["c3"],risk:"c3"};menu()'); ok(EV('save.heat.risk==="c3"'), 'Heist-Serie: Wackeln an einem Kampagnen-Level bleibt');
+
+          EV('save.vault.tokens=2;openVaultModal("slot")'); $id('slotSpin').click(); await sleep(120); const spun = EV('slotBusy'); $id('vaultClose').click(); EV('openVaultModal("slot")');
+          ok(spun && !/laufen/.test($id('slotMsg').textContent) && [0, 1, 2].every(i => $id('reel' + i).classList.contains('win')), 'Slot zeigt nach Abbruch das Ergebnis („' + $id('slotMsg').textContent + '“)'); $id('vaultClose').click();
+
+          EV('menu()'); location.hash = 'c=' + EV('encodeLevelCode({...LEVELS[1],ready:false})'); await until('levelKind==="custom"&&mode==="ready"'); ok(!vis('menu'), 'Geteilter Link öffnet sich auch im schon offenen Spiel');
+          history.replaceState(null, '', location.pathname + '?src=qr&ref=x'); EV('menu();$("toast").textContent="";bootFromUrl()'); ok($id('toast').textContent === '' && EV('mode==="menu"'), 'Fremde Link-Zusätze lösen keine Fehlermeldung aus');
+          history.replaceState(null, '', location.pathname);
           return out; })()""", await_promise=True)
         cdp.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
         load_ui_bot(cdp, base)
@@ -958,6 +999,7 @@ def main():
     jobs += [
         ("Einstieg & Serie 390x844", job_flow(390, 844)),
         ("Einstieg & Serie 360x640", job_flow(360, 640)),
+        ("Einstieg & Serie 320x568", job_flow(320, 568)),
         ("Audit 360x640", job_viewport(360, 640, 2, False)),
         ("personas.html", job_page("personas.html", "3. KI-Persona-, Regressions- & Daumen-Tests", 150)),
     ]

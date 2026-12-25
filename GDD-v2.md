@@ -1,6 +1,6 @@
 # Chrono Heist: Game-Design v2.3
 
-Stand: 25.12.2026. Vollständig synchron mit `index.html`, `sw.js` (`chrono-heist-v8`), `manifest.webmanifest`, `capacitor.config.json` (`webDir: "www"`) und `tests/run_all.py`.
+Stand: 25.12.2026. Vollständig synchron mit `index.html`, `sw.js` (`chrono-heist-v9`), `manifest.webmanifest`, `capacitor.config.json` (`webDir: "www"`) und `tests/run_all.py`.
 
 ## Urteil
 

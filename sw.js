@@ -1,4 +1,4 @@
-const CACHE = 'chrono-heist-v8';
+const CACHE = 'chrono-heist-v9';
 const ASSETS = [
   './',
   './index.html',

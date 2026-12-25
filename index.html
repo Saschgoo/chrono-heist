@@ -89,6 +89,7 @@ footer button:disabled{opacity:.4}
 #goals svg{width:40px;height:40px;display:block;margin:0 auto 4px;stroke:var(--line);fill:#0D1117}
 #goals .on{color:var(--ink)}#goals .on svg{fill:var(--gold);stroke:var(--gold)}
 #importInput{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#0D1117;color:var(--ink);font:500 15px/1.2 Consolas,monospace;padding:10px 12px;margin-bottom:10px}
+#importInput{user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 #importInput:focus{outline:2px solid var(--cyan);border-color:var(--cyan)}
 #importModal .card{max-height:92dvh;overflow-y:auto}
 .tabs{display:flex;gap:6px;margin:0 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
@@ -254,6 +255,7 @@ footer button:disabled{opacity:.4}
 @keyframes hot{to{box-shadow:0 0 0 5px rgba(255,215,0,.22)}}
 .inresult #toast{bottom:auto;top:calc(76px + env(safe-area-inset-top))}
 @media(max-width:374px){#lv button{font-size:12.8px}#rNews span{font-size:13px;padding:5px 8px}}
+@media(max-width:345px){#pause .btn{font-size:14.5px}footer{grid-template-columns:repeat(3,50px) 1fr;gap:6px}footer button{font-size:11.5px}#rew{font-size:18px;gap:6px}.btn{font-size:16px;padding:6px 4px}#lv button{font-size:11.2px;padding:6px}#menu h1{font-size:19px}#dailyBtn,#vaultBtn{padding:7px;gap:3px}#dailyBtn b,#vaultBtn b{font-size:12px}#dailyBtn small,#vaultBtn small{font-size:10px}#dailyBtn .dstat{font-size:11px}#vaultBadge{font-size:11px;padding:2px 6px}#giftBtn{font-size:15px}#goldBadge{font-size:14px;padding:6px 8px}}
 @media(max-height:660px){#edCv{height:158px}#coach{top:1px;padding:4px 11px;font-size:14px;border-radius:9px}#rNews{margin-bottom:8px}#giftBtn{margin-bottom:8px}footer button{height:48px}#lv button{min-height:50px}#lv{max-height:50vh}#menu .in>p{display:none}#dpad{grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,44px);gap:4px}.slot-reels .reel,.mem-grid .mcard{min-height:62px}.card{padding:14px calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}.card h2{font-size:26px}.card p{margin-bottom:8px;font-size:15px}#goals{margin:6px 0 10px}#goals svg{width:34px;height:34px}#goldBadge{margin-bottom:8px;min-height:32px;font-size:14px}.btn{min-height:46px;font-size:17px}}
 @media(prefers-reduced-motion:reduce){#rew.pulse{animation:none;box-shadow:0 0 0 5px rgba(0,240,255,.4)}#scrubKnob{animation:none}#goldBadge.on::after{animation:none}#coach.pop,#result .card,#goals .on svg,#goldBadge.on,.btn.hot{animation:none}.btn.hot{box-shadow:0 0 0 4px rgba(255,215,0,.22)}}
 </style>
@@ -930,7 +932,7 @@ class Sim{
       if(s.lock<0)for(let i=0;i<n;i++)if(!E[i].gone&&this.inCone(d,s,E[i])){s.lock=i;this.ev.push({k:'lock',x:d.x,y:d.y});break;}
       let goal; if(s.lock>=0)goal=Math.atan2(E[s.lock].y-d.y,E[s.lock].x-d.x)/RAD; else{s.ph++;goal=this.patrol(d,s.ph);}
       s.a+=clampStep(wrap(goal-s.a),5);
-      if(!this.over&&this.inCone(d,s,this.pl)){ if(this.shieldInv>0){} else if(this.shield>0){this.shield=0;this.shieldInv=45;this.ev.push({k:'shield',x:this.pl.x,y:this.pl.y});} else{this.over='caught';this.ev.push({k:'caught',x:this.pl.x,y:this.pl.y});} } });
+      if(!this.over&&!this.pl.gone&&this.inCone(d,s,this.pl)){ if(this.shieldInv>0){} else if(this.shield>0){this.shield=0;this.shieldInv=45;this.ev.push({k:'shield',x:this.pl.x,y:this.pl.y});} else{this.over='caught';this.ev.push({k:'caught',x:this.pl.x,y:this.pl.y});} } });
     // 6. Beute, Zeit-Zellen (+) und Diamant (nicht für einen gerade getroffenen Spieler).
     const maxI=this.over?n-1:n;
     L.loot.forEach((l,i)=>{ if(!this.got[i]&&E.some((e,idx)=>idx<=maxI&&!e.gone&&Math.hypot(e.x-l.x,e.y-l.y)<24)){this.got[i]=true;this.ev.push({k:'loot',x:l.x,y:l.y});} });
@@ -1056,7 +1058,7 @@ function normalizeSave(){
   if(!isObj(save.vault.stats))save.vault.stats={};
   for(const k of['wins','stars3','dailyWin','tech','rewinds'])save.vault.stats[k]=Math.max(0,save.vault.stats[k]|0);
   if(!Array.isArray(save.vault.quests))save.vault.quests=[];
-  else save.vault.quests=save.vault.quests.filter(q=>isObj(q)&&typeof q.id==='string'&&typeof q.stat==='string'&&Number.isFinite(q.goal)&&q.goal>0&&Number.isFinite(q.prog));
+  else save.vault.quests=save.vault.quests.filter(q=>isObj(q)&&typeof q.id==='string'&&typeof q.stat==='string'&&Number.isFinite(q.goal)&&q.goal>0&&Number.isFinite(q.prog)).filter((q,i,all)=>all.findIndex(x=>x.id===q.id)===i);
   const pt=isObj(save.pt)?save.pt:{}; save.pt={};
   for(const k of Object.keys(pt))if(/^(c\d{1,2}|d\d{1,2}|x)$/.test(k)&&isObj(pt[k])){save.pt[k]={};for(const f of PT_FIELDS)save.pt[k][f]=Math.max(0,pt[k][f]|0);}
 }
@@ -1065,7 +1067,8 @@ normalizeSave();
 const store=()=>{const raw=JSON.stringify(save);try{localStorage.setItem(KEY,raw)}catch(e){}try{const P=capPlugins().Preferences;if(P&&P.set)P.set({key:KEY,value:raw}).catch(()=>{});}catch(e){}};
 const hydratePrefs=async()=>{try{const P=capPlugins().Preferences;if(!P||!P.get||localStorage.getItem(KEY))return;const r=await P.get({key:KEY});if(r&&r.value){const loaded=JSON.parse(r.value);if(!isObj(loaded))return;save={...save,...loaded};normalizeSave();localStorage.setItem(KEY,JSON.stringify(save));ensureVaultToday();if(mode==='menu')menu();}}catch(e){}};
 const todayKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const yesterdayKey=()=>{const d=new Date();d.setDate(d.getDate()-1);return todayKey(d);};
+const dayBefore=k=>{const [y,m,d]=k.split('-').map(Number);return todayKey(new Date(y,m-1,d-1));};
+const yesterdayKey=()=>dayBefore(todayKey());
 const fmtDateShort=k=>{const p=k.split('-');return p.length===3?p[2]+'.'+p[1]+'.':k;};
 function dailyLevelIndex(dateStr){let h=2166136261;for(let i=0;i<dateStr.length;i++){h^=dateStr.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0)%DAILY_LEVELS.length;}
 const hasGoldTime=(lv,ticks)=>ticks>0&&ticks<1e9&&typeof lv.gold==='number'&&ticks<=Math.round(lv.gold*60);
@@ -1171,10 +1174,11 @@ const HEAT_BONUS=n=>n===3||n===6?1:n>=10&&n%5===0?2:0;
 const heatNext=n=>{let k=n+1;while(!HEAT_BONUS(k))k++;return k;};
 /* Zählt saubere Siege (3 Sterne in einem Lauf, also ohne Gadget) hintereinander, jedes Level einmal pro Tag.
    Fehlversuche kosten nie etwas. Nach einem unsauberen Sieg lässt sich die Serie im selben Level retten. */
+// Neuer Tag: Level zählen wieder. Ein gestriger Tages-Coup ist nicht mehr spielbar, also wackelt die Serie seinetwegen nicht weiter.
+function rollHeat(){const h=save.heat,dk=todayKey();if(h.day!==dk){h.day=dk;h.done=[];if(h.risk[0]==='d')h.risk='';}}
 function updateHeat(clean){
   if(levelKind==='custom')return null;
-  const h=save.heat,dk=todayKey(),key=(levelKind==='daily'?'d':'c')+li;
-  if(h.day!==dk){h.day=dk;h.done=[];}
+  rollHeat(); const h=save.heat,key=(levelKind==='daily'?'d':'c')+li;
   const counted=h.done.includes(key),other=h.risk&&h.risk!==key;
   if(!clean){
     if(!h.n||(counted&&h.risk!==key))return null;
@@ -1196,11 +1200,11 @@ function heatText(r){
   return head+(r.tok?` · ${tokTxt(r.tok)} kassiert!`:` · noch ${heatNext(r.n)-r.n} bis ${tokTxt(HEAT_BONUS(heatNext(r.n)))}`);
 }
 function updateHeatPill(){
-  const h=save.heat; $('heatBtn').hidden=!h.n||rookie();
+  rollHeat(); const h=save.heat; $('heatBtn').hidden=!h.n||rookie();
   $('heatPill').textContent=`🔥 ${h.n}`; $('heatPill').classList.toggle('risk',!!h.risk);
 }
 function heatInfo(){
-  const h=save.heat,nx=heatNext(h.n),i=h.risk[0]==='c'?+h.risk.slice(1):-1;
+  rollHeat(); updateHeatPill(); const h=save.heat,nx=heatNext(h.n),i=h.risk[0]==='c'?+h.risk.slice(1):-1;
   toast(h.risk?`Deine Serie wackelt: Hol ${i>=0?'in Level '+lvNo(i):'im Tages-Coup'} alle 3 Sterne in einem Lauf.`:`${h.n}× sauber in Folge (3 Sterne in einem Lauf). Bei ${nx} gibt es ${tokTxt(HEAT_BONUS(nx))}.`,4200);
 }
 /* Einstieg ohne Textwand: ein Satz zur richtigen Zeit, nur bis Level 1 und 2 einmal geschafft sind. */
@@ -1255,18 +1259,19 @@ function buildDailyQuests(dk){
   const h=strHash(dk+'-quests'),dl=DAILY_LEVELS[dailyLevelIndex(dk)];
   const techOk=!!(save.stars[11]||(dl&&dl.map&&dl.map.some(r=>r.includes('+')||r.includes('1'))));
   const rest=QUEST_POOL.slice(1).filter(q=>q.id!=='q_tech'||techOk);
-  const i1=h%rest.length,i2=(i1+1+((h>>4)%(rest.length-1)))%rest.length;
+  const i1=h%rest.length,i2=(i1+1+((h>>>4)%(rest.length-1)))%rest.length; // >>> statt >>: sonst negativ, also doppelte oder fehlende Quest
   return[QUEST_POOL[0],rest[i1],rest[i2]].map(q=>({...q,prog:0,claimed:false}));
 }
 function ensureVaultToday(){
   const dk=todayKey();
-  if(save.vault.date!==dk||!save.vault.quests.length){
+  if(save.vault.date!==dk||save.vault.quests.length<3){
+    const old=save.vault.date===dk?save.vault.quests:[]; // unvollständige Liste auffüllen, Fortschritt behalten
     if(save.vault.date!==dk){
       save.vault.date=dk;
       save.vault.tokens=(save.vault.tokens|0)+1;
       save.vault.stats={wins:0,stars3:0,dailyWin:0,tech:0,rewinds:0};
     }
-    save.vault.quests=buildDailyQuests(dk);
+    save.vault.quests=buildDailyQuests(dk).map(q=>old.find(o=>o.id===q.id)||{...q,prog:Math.min(q.goal,save.vault.stats[q.stat]|0)});
     store();
   }
 }
@@ -1331,6 +1336,8 @@ function flushSlotPrize(){
 }
 function clearSlotTimers(){
   while(slotTimers.length){const id=slotTimers.pop();clearInterval(id);clearTimeout(id);}
+  // Mitten im Dreh geschlossen: Walzen und Text zeigen beim nächsten Öffnen das Ergebnis.
+  if(slotBusy&&pendingSlotPrize){pendingSlotPrize.res.forEach((s,i)=>setReel(i,s,'win'));$('slotMsg').textContent=pendingSlotPrize.msg;}
   slotBusy=false; flushSlotPrize();
 }
 function resolveMemMismatch(){
@@ -1379,7 +1386,7 @@ function spinSlot(){
     const pick=res.find(s=>s!=='jackpot')||'time';
     prizeId=pick;prizeCnt=1;msg=`Tresor-Fund! +1× ${gadgetById(pick).name}!`;
   }
-  pendingSlotPrize={id:prizeId,cnt:prizeCnt};
+  pendingSlotPrize={id:prizeId,cnt:prizeCnt,res,msg};
   const stops=calm?[60,90,120]:[320,560,800];
   $('slotMsg').textContent='Walzen laufen…';
   [0,1,2].forEach(idx=>{
@@ -1597,7 +1604,7 @@ function ensureScrubHist(){
   tmp.pl.gone=true;
   const snapWithPlayer=()=>{const s=tmp.snap();s.e[s.e.length-1].gone=false;return s;};
   const out=[snapWithPlayer()];
-  while(tmp.tick<tmp.limit){tmp.step(0,0);out.push(snapWithPlayer());}
+  while(tmp.tick<tmp.limit&&!tmp.over){tmp.step(0,0);out.push(snapWithPlayer());}
   return (scrubHist=out);
 }
 function resetScrub(){ scrubHist=null; scrubTick=0; scrubbing=false; updateScrubUI(); updateGadgetBar(); }
@@ -1621,7 +1628,7 @@ function getGhostPos(tick){
   return{x:x0+(x1-x0)*u,y:y0+(y1-y0)*u};
 }
 function setFF(v){ ff=!!v; $('bFF').classList.toggle('on',ff); }
-function openPause(){ if(mode!=='run'&&mode!=='ready')return; paused=true; joy.id=null; dpadVec=[0,0]; for(const k in keys)keys[k]=false; updateScrubUI(); updateGhostBtn(); updateCtrlUI(); updateGadgetBar(); $('pTitle').textContent=levelKind==='daily'?'Tages-Coup':levelKind==='custom'?'Eigener Tresor':'Level '+lvNo(li); $('pText').textContent=L.name+(clones.length?' · '+clones.length+' Klon'+(clones.length===1?'':'e')+' aktiv':''); $('pause').hidden=false; }
+function openPause(){ if(mode!=='run'&&mode!=='ready')return; paused=true; joy.id=null; dpadVec=[0,0]; for(const k in keys)keys[k]=false; updateScrubUI(); updateGhostBtn(); updateCtrlUI(); updateGadgetBar(); $('pTitle').textContent=levelKind==='daily'?'Tages-Coup':levelKind==='custom'?customTitle():'Level '+lvNo(li); $('pText').textContent=L.name+(clones.length?' · '+clones.length+' Klon'+(clones.length===1?'':'e')+' aktiv':''); $('pause').hidden=false; }
 function closePause(){ paused=false; $('pause').hidden=true; armed=false; updateScrubUI(); updateCtrlUI(); updateGadgetBar(); }
 function chrome(){
   $('name').textContent=levelKind==='daily'?'Tages-Coup':levelKind==='custom'?'Tresor':'Level '+lvNo(li);
@@ -1647,6 +1654,7 @@ function loadLevel(levelObj,kind='campaign',idx=-1){
 }
 function load(i){ loadLevel(LEVELS[i],'campaign',i); }
 function loadDaily(forcedIdx){ const dk=todayKey(); dailyKey=dk; dailyIdx=forcedIdx!==undefined?forcedIdx:dailyLevelIndex(dk); loadLevel(DAILY_LEVELS[dailyIdx],'daily',dailyIdx); }
+const customTitle=()=>DAILY_LEVELS.includes(customLevel)?'Training':'Eigener Tresor';
 function loadCustom(levelObj){ customLevel=levelObj; loadLevel(levelObj,'custom',-1); }
 function begin(){
   activeGadget=''; tracePts=null; runUsedGadget=clones.some(c=>!!c.usedGadget);
@@ -1809,7 +1817,7 @@ function win(){ const firstRun=levelKind==='campaign'&&li<2&&!save.stars[li],gif
     }
   }else if(levelKind==='daily'){
     const dk=dailyKey||todayKey(),prev=save.daily.done[dk]||{stars:0,best:1e9};
-    if(!save.daily.done[dk]){ save.daily.streak=save.daily.lastDate===yesterdayKey()?(save.daily.streak||0)+1:1; save.daily.lastDate=dk; }
+    if(!save.daily.done[dk]){ save.daily.streak=save.daily.lastDate===dayBefore(dk)?(save.daily.streak||0)+1:1; save.daily.lastDate=dk; }
     prevBest=prev.best<1e9?prev.best:0; hadGold=hasGoldTime(L,prev.best);
     bestT=pure?Math.min(prev.best,t):prev.best;
     save.daily.done[dk]={stars:prev.stars|m,best:bestT};
@@ -1830,7 +1838,7 @@ function win(){ const firstRun=levelKind==='campaign'&&li<2&&!save.stars[li],gif
   resTimers.push(setTimeout(()=>{ if(mode!=='won')return;
     mode='result';replay=hist;rp=0;motes=[];document.body.classList.add('inresult');
     $('rTitle').textContent=['Sauberer Bruch!','Perfektes Duo!','Eingespieltes Trio!','Ganze Bande!','Ganze Bande!'][Math.min(4,clones.length)];
-    const prefix=levelKind==='daily'?'Tages-Coup · ':levelKind==='custom'?'Eigener Tresor · ':'',faster=pure&&prevBest&&t<prevBest;
+    const prefix=levelKind==='daily'?'Tages-Coup · ':levelKind==='custom'?customTitle()+' · ':'',faster=pure&&prevBest&&t<prevBest;
     $('rText').textContent=prefix+fmtSec(t/60,2)+' s'+(faster?` · Neue Bestzeit, ${fmtSec((prevBest-t)/60,2)} s schneller!`:hasPureBest?` · Bestzeit ${fmtSec(bestT/60,2)} s`:'');
     const par1=L.par===0?'Ohne Klon':L.par===1?'Nur 1 Klon':'Nur '+L.par+' Klone',goals=[[true,'Entkommen'],[loot,'Beute dabei'],[par,par1]];
     let at=.16; const beats=[];
@@ -2186,7 +2194,7 @@ $('bFF').onclick=()=>{wake();setFF(!ff);};
 $('bMute').onclick=()=>{wake();save.mute=!save.mute;if(out)out.gain.value=save.mute?0:.5;$('wave').style.display=save.mute?'none':'';store();};
 $('cNo').onclick=()=>{$('caught').hidden=true;fails++;rewind(null,true);};$('cYes').onclick=()=>{$('caught').hidden=true;keep(sim.over==='caught');};
 $('rShare').onclick=shareResult;$('rReplay').onclick=shareReplayLink;$('rAgain').onclick=()=>loadLevel(levelKind==='custom'?customLevel:levelKind==='daily'?DAILY_LEVELS[dailyIdx]:LEVELS[li],levelKind,li);
-$('wAgain').onclick=()=>{rp=0;};$('wPlay').onclick=()=>{if(!watchMeta)return;if(watchMeta.k==='d')loadDaily(watchMeta.i);else load(watchMeta.i);};
+$('wAgain').onclick=()=>{rp=0;};$('wPlay').onclick=()=>{if(!watchMeta)return;if(watchMeta.k!=='d')load(watchMeta.i);else if(watchMeta.i===dailyLevelIndex(todayKey()))loadDaily();else{loadCustom(DAILY_LEVELS[watchMeta.i]);toast('Training: Heute ist ein anderer Tages-Coup dran.',3600);}};
 $('rNext').onclick=()=>{const nx=levelKind==='campaign'?nextLv(li):undefined;nx!==undefined?load(nx):menu();};
 /* ---------- Visueller Tresor-Editor ---------- */
 const ED_TOOLS=[['#','#243B4A'],['.','#162834'],['=','#8EA0BA'],['S','#FFFFFF'],['D','#FFD700'],['P','#00F0FF'],['$','#C98C47'],['+','#39FF88'],['1','#C06EFF'],['2','#C06EFF'],['a','#FF9F43'],['b','#B388FF'],['t','#FF2E63'],['A','#6B7F9F'],['X','#FF2E63'],['Z','#FF2E63'],['@','#9AA8BC']];
@@ -2298,9 +2306,9 @@ $('importCancel').onclick=()=>{$('importModal').hidden=true;};
 $('importGo').onclick=()=>{const v=$('importInput').value.trim();if(v.includes('#r=')||v.includes('?r=')||v.startsWith('r=')){const rr=decodeReplayCode(v);if(rr.err){toast(rr.err,3500);return;}startReplayWatch(rr.replay);toast('Replay gestartet!');return;}const res=decodeLevelCode(v);if(res.err){toast(res.err,3500);return;}loadCustom(res.level);toast(`„${res.level.name}“ geladen!`);};
 $('lv').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){wake();load(+b.dataset.i);}};
 function bootFromUrl(){
-  const raw=(location.hash&&(location.hash.includes('c=')||location.hash.includes('r=')))?location.hash:(location.search&&(location.search.includes('c=')||location.search.includes('r=')))?location.search:'';
+  const isCode=s=>/[?#&][cr]=/.test(s),raw=isCode(location.hash)?location.hash:isCode(location.search)?location.search:'';
   if(!raw)return;
-  if(raw.includes('r=')){const rr=decodeReplayCode(raw);if(rr.replay){startReplayWatch(rr.replay);toast('Replay geladen!');}else toast(rr.err||'Ungültiger Replay-Link.',3500);return;}
+  if(/[?#&]r=/.test(raw)){const rr=decodeReplayCode(raw);if(rr.replay){startReplayWatch(rr.replay);toast('Replay geladen!');}else toast(rr.err||'Ungültiger Replay-Link.',3500);return;}
   const res=decodeLevelCode(raw);
   if(res.level){loadCustom(res.level);toast(`„${res.level.name}“ geladen!`);}
   else toast(res.err||'Ungültiger Level-Code.',3500);
@@ -2320,7 +2328,8 @@ addEventListener('keydown',e=>{ if(e.ctrlKey||e.metaKey||e.altKey)return; wake()
 addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='KeyF')setFF(false);if(e.code==='Space'&&(mode==='run'||mode==='ready'||mode==='rewind'))e.preventDefault();});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;joy.id=null;dpadVec=[0,0];scrubbing=false;$('dpad').querySelectorAll('.dp').forEach(b=>b.classList.remove('on'));});
 document.addEventListener('visibilitychange',()=>{if(ac)document.hidden?ac.suspend():ac.resume().catch(()=>{});if(document.hidden){for(const k in keys)keys[k]=false;joy.id=null;dpadVec=[0,0];scrubbing=false;$('dpad').querySelectorAll('.dp').forEach(b=>b.classList.remove('on'));if(mode==='run'&&!paused)openPause();}});
-addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('hashchange',()=>{if(/[#&][cr]=/.test(location.hash))bootFromUrl();}); // geteilter Link, während das Spiel schon offen ist
+addEventListener('contextmenu',e=>{if(!(e.target instanceof Element&&e.target.closest('textarea,input')))e.preventDefault();}); // im Code-Feld bleibt Einfügen möglich
 new ResizeObserver(resize).observe(st);
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')&&!location.pathname.includes('/tests/')){navigator.serviceWorker.register('./sw.js').catch(()=>{});}
 hydratePrefs();

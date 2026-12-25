@@ -6,7 +6,7 @@ Dieses Dokument fasst die Architektur, Pflicht-Tests und harten Invarianten zusa
 - `index.html` — Gesamtes Spiel als Single-File-Web-App (offline-first, 0 externe CDNs/Bibliotheken):
   - `<script id="sim">`: Pure deterministische 60-Hz-Logik (`Sim`, `LEVELS[0..17]`, `DAILY_LEVELS[0..6]`, `Bot`, `findPath`, `runPlan`).
   - Zweiter `<script>`-Block: Canvas-Renderer, Web-Audio-Synth, Stick/D-Pad-Steuerung, Einsteiger-Modus (`rookie()`, `#coach`), Anleitung auf Wunsch (`#tutModal`), Heist-Serie (`save.heat`), Tages-Tresor (`#vaultModal`: Slot, 3×2-Memory, 3 Quests, 4 Taktik-Gadgets), Tresor-Editor (Codec v1/v2), Bestzeit-Geist, 8 Trophäen, Live-Replay-Links (`#r=…` / `#watchBar`).
-- `sw.js` — Offline-Service-Worker (`CACHE = 'chrono-heist-v8'`).
+- `sw.js` — Offline-Service-Worker (`CACHE = 'chrono-heist-v9'`).
 - `manifest.webmanifest` & `icons/` — PWA-Manifest (getrennte `any` & `maskable` Icons) + SVG/PNG-Icons.
 - `scripts/sync_www.py` — Kopiert ausschließlich Produktions-Assets (`index.html`, `sw.js`, `manifest.webmanifest`, `icons/`) nach `www/` (in `.gitignore`).
 - `capacitor.config.json` — `"webDir": "www"` (niemals auf `"."` zurücksetzen!).
@@ -47,6 +47,8 @@ python -m http.server 8123 --bind 127.0.0.1
 
 - **Einsteiger-Modus:** Solange `rookie()` gilt (Level 2 nie gewonnen, kein Tages-Coup), zeigt das Menü nur `#startBtn`. Quests, Trophäen und Serie melden sich erst danach. `#coach` darf das Portal nie verdecken.
 - **Heist-Serie (`updateHeat`):** zählt nur Siege mit `m===7` (3 Sterne in einem Lauf, also `pure`), jedes Level einmal pro Tag. Scheitern kostet nie etwas; nach einem unsauberen Sieg ist die Serie `risk` und im selben Level rettbar. Bonus-Token: 3, 6, 10, dann alle 5.
+- **Tageswechsel:** `rollHeat()` leert die Tagesliste und hebt ein Wackeln wegen des gestrigen Tages-Coups auf. Die Tagesserie rechnet ab dem Tag des Coups (`dayBefore(dk)`), nicht ab der Uhr. Tages-Replays anderer Tage starten als Training (`loadCustom`) und zählen nie als heutiger Coup.
+- **Vorschau-Läufe:** Ist `sim.pl.gone`, darf keine Drohne den Spieler erwischen, und jede `while(tmp.tick<…)`-Schleife braucht `&&!tmp.over`, sonst friert die Seite ein.
 - **Sieges-Ablauf:** `won` (Portal-Zeitlupe, `wonT`) → nach 820 ms `result` → Sterne und Töne gestaffelt über `--d` / `resTimers`. Alle Timer gehören in `resTimers` und werden in `clearResTimers()` gelöscht. Die Klasse `#goldBadge.on` muss sofort stehen (`tests/ui.html` liest sie).
 - **Juice ist reine Anzeige:** `punch`, `motes`, `spawn`, `glowG`, `wonT` ändern nie `Sim`. Bei `calm` bleiben Kamerastoß, Funkenspur und Klon-Versatz aus.
 - **Neustart:** `rewind(next, quick)` braucht 15 Ticks (Fehlversuch) bzw. 30 (Klon); eine neue Eingabe springt per `skipRewind()` sofort zum Start.
