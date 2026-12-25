@@ -1,0 +1,24 @@
+{
+  "name": "chrono-heist",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Chrono Heist — Offline-PWA & Capacitor-vorbereitetes Zeitschleifen-Rätsel",
+  "scripts": {
+    "start": "python -m http.server 8123 --bind 127.0.0.1",
+    "test": "python -u tests/run_all.py",
+    "build:www": "python scripts/sync_www.py",
+    "cap:sync": "python scripts/sync_www.py && npx cap sync",
+    "cap:android": "npx cap open android",
+    "cap:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/haptics": "^6.0.2",
+    "@capacitor/preferences": "^6.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/ios": "^6.2.0"
+  }
+}

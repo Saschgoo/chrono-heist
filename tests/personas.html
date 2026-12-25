@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Chrono Heist Persona-Stresstests v2</title>
+<style>body{font:15px/1.5 Consolas,monospace;background:#0D1117;color:#EEF3FA;padding:20px}.ok{color:#6BE58F}.bad{color:#FF2E63}</style></head>
+<body><h1>Chrono Heist v2.0: Persona-Stresstests</h1><pre id="o"></pre>
+<script type="module">
+const html=await(await fetch('../index.html',{cache:'no-store'})).text();
+const src=new DOMParser().parseFromString(html,'text/html').getElementById('sim').textContent;
+const {T,R,SPEED,LOOP,HAND,CELL_BONUS,WARP_CD,LEVELS,DAILY_LEVELS,Sim,Bot,findPath,prepare,runPlan}=new Function(src+';return{T,R,SPEED,LOOP,HAND,CELL_BONUS,WARP_CD,LEVELS,DAILY_LEVELS,Sim,Bot,findPath,prepare,runPlan}')();
+const o=document.getElementById('o'),res=[];
+const log=(ok,s)=>{res.push([ok,s]);const d=document.createElement('div');d.className=ok?'ok':'bad';d.textContent=(ok?'OK     ':'FEHLER ')+s;o.append(d);};
+const ALL=[...LEVELS,...DAILY_LEVELS];
+const mkRng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+
+// Persona 1: Timeout-Steher
+{
+  const L=prepare(LEVELS[1]),sim=new Sim(L,[]),bot=new Bot(L,[[2,9]]);
+  while(!sim.over){const d=bot.next(sim)||[0,0];sim.step(d[0],d[1]);}
+  log(sim.over==='timeout'&&sim.tick===L.loop,'Persona Timeout-Steher: Level 2 endet bei Timeout ohne automatischen Sieg (Tick '+sim.tick+')');
+}
+
+// Persona 2: Ungeduldiger Draufgänger
+{
+  const L2=prepare({name:'Laser-Same-Tick',theme:0,par:0,cap:1,tip:'',map:[
+    '#######','#..$.P#','#..X.D#','#..S..#','#######'
+  ],links:{X:{need:['a']}},sol:[]});
+  const sim=new Sim(L2,[]);sim.pl.x=3.5*T;sim.pl.y=83;sim.dia={x:sim.pl.x,y:sim.pl.y};sim.step(0,0);
+  log(sim.over==='laser'&&!sim.got[0]&&sim.holder===-1,'Persona Draufgänger: Bei Laser-Tod im selben Tick keine Beute/kein Diamant');
+  let clean=true;
+  for(const [i,L] of ALL.entries()){
+    if(i===0)continue;
+    prepare(L);const s=new Sim(L,[]);
+    for(let t=0;t<L.loop&&!s.over;t++)s.step(0,-1);
+    if(s.over==='win'){clean=false;log(false,'Persona Draufgänger gewinnt blind „'+L.name+'“');}
+  }
+  log(clean,'Persona Draufgänger: Blindes Hochlaufen gewinnt keines der 21 Rätsel-Level (L2–L15 + D1–D7)');
+}
+
+// Persona 3: Chaos-Fuzzer über alle 22 Level
+{
+  const rng=mkRng(424242);let okAll=true,badMsg='';
+  for(const [i,L] of ALL.entries()){
+    prepare(L);const clones=[];const loops=Math.min(L.cap,2)+1;
+    for(let lp=0;lp<loops;lp++){
+      const sim=new Sim(L,clones);let dx=0,dy=0;
+      for(let t=0;t<260&&!sim.over;t++){
+        if(t%18===0){const a=rng()*Math.PI*2;dx=Math.cos(a);dy=Math.sin(a);}
+        sim.step(dx,dy);
+        if(!Number.isFinite(sim.pl.x)||!Number.isFinite(sim.pl.y)||sim.pl.x<0||sim.pl.y<0||sim.pl.x>L.w*T||sim.pl.y>L.h*T){
+          okAll=false;badMsg=`${L.name} Loop ${lp+1} Tick ${t}: ungültige Pos (${sim.pl.x},${sim.pl.y})`;break;
+        }
+      }
+      if(!okAll)break;
+      if(lp<loops-1)clones.push({p:sim.rec,bait:sim.over==='caught'});
+    }
+    if(!okAll)break;
+  }
+  log(okAll,okAll?'Persona Chaos-Fuzzer: Alle '+ALL.length+' Level inkl. Klonen stabil, keine NaN/OOB':badMsg);
+  const runSeed=seed=>{const r=mkRng(seed),s=new Sim(LEVELS[LEVELS.length-1],[]);for(let t=0;t<200&&!s.over;t++){const a=r()*Math.PI*2;s.step(Math.cos(a),Math.sin(a));}return JSON.stringify(s.snap());};
+  log(runSeed(99)===runSeed(99),'Persona Chaos-Fuzzer: Deterministische Wiederholbarkeit in Level 15 „Zeitherr“');
+}
+
+// Persona 4: Meister-Tester (Struktur, Teleporter-Paare, pass/cell/warp Events)
+{
+  let passSeen=0,cellSeen=0,warpSeen=0,passValid=true,structOk=true,structMsg='';
+  for(const L of ALL){
+    prepare(L);
+    const maxTime=L.time+L.cells.length*(CELL_BONUS/60);
+    const c1=L.map.join('').split('1').length-1,c2=L.map.join('').split('2').length-1;
+    if(L.map.some(r=>r.length!==L.w)){structOk=false;structMsg='Ungleiche Zeilenlänge in '+L.name;}
+    if(L.loot.length<1){structOk=false;structMsg='Keine Beute in '+L.name;}
+    if(L.par>L.cap){structOk=false;structMsg='par > cap in '+L.name;}
+    if(!L.start||!L.dia||!L.portal){structOk=false;structMsg='S/D/P fehlt in '+L.name;}
+    if(!((c1===0&&c2===0)||(c1===1&&c2===1))){structOk=false;structMsg='Ungültiges Teleporter-Paar in '+L.name;}
+    if(typeof L.gold!=='number'||!(L.gold>0&&L.gold<=maxTime)){structOk=false;structMsg='Gold-Zeit fehlt/ungültig in '+L.name;}
+    const clones=[];
+    for(const loop of L.sol){
+      const sim=new Sim(L,clones),bot=new Bot(L,loop.go);
+      while(!sim.over){
+        const d=bot.next(sim);if(!d)break;sim.step(d[0],d[1]);
+        for(const ev of sim.ev){
+          if(ev.k==='pass'){passSeen++;if(typeof ev.to!=='number'||ev.to<0||ev.to>=sim.ents.length)passValid=false;}
+          if(ev.k==='cell')cellSeen++;
+          if(ev.k==='warp')warpSeen++;
+        }
+      }
+      if(loop!==L.sol[L.sol.length-1])clones.push({p:sim.rec,bait:loop.end==='B'});
+    }
+  }
+  log(structOk,structOk?'Persona Meister-Tester: Struktur aller '+ALL.length+' Level valide (Breite, S/D/P, $, 1/2, par<=cap, gold<=maxTime)':structMsg);
+  log(passSeen>=8&&passValid&&cellSeen>=4&&warpSeen>=4,`Persona Meister-Tester: Events geprüft (pass=${passSeen}, cell=${cellSeen}, warp=${warpSeen})`);
+}
+
+// Persona 5: Menschlicher Daumen (inkl. Warp-Reaktion) auf L2, L6, L9, L11, L12, L13, L14, L15
+class HumanThumbBot{
+  constructor(L,go,rng){
+    this.L=L;this.go=[...go];this.rng=rng;this.path=null;this.wait=null;
+    this.delay=Math.floor(6+rng()*7);this.hasPause=-1;this.drift=0;this.speedScale=0.94+rng()*0.06;this.tick=0;this.ox=0;this.oy=0;this.prevX=null;this.prevY=null;
+  }
+  next(sim){
+    const p=sim.pl;
+    if(this.prevX!==null&&Math.hypot(p.x-this.prevX,p.y-this.prevY)>T){this.path=null;this.delay=Math.max(this.delay,Math.floor(3+this.rng()*4));}
+    this.prevX=p.x;this.prevY=p.y;
+    if(this.delay>0){this.delay--;return[0,0];}
+    if(this.tick++%12===0)this.drift=(this.rng()*2-1)*0.087;
+    for(;;){
+      const cmd=this.go[0];
+      if(cmd===undefined)return null;
+      if(typeof cmd==='number'){if(this.wait===null)this.wait=Math.max(0,cmd+Math.round((this.rng()*2-1)*12));if(--this.wait>=0)return[0,0];this.wait=null;}
+      else if(cmd==='has'){
+        if(sim.holder!==sim.ents.length-1)return[0,0];
+        if(this.hasPause<0)this.hasPause=Math.floor(6+this.rng()*7);
+        if(this.hasPause-->0)return[0,0];
+        this.hasPause=-1;
+      }else if(cmd.t!==undefined){
+        if(this._tgt===undefined)this._tgt=Math.max(0,cmd.t+Math.round((this.rng()*2-1)*12));
+        if(sim.tick<this._tgt)return[0,0];
+        this._tgt=undefined;
+      }else{
+        if(!this.path){
+          this.path=findPath(this.L,p.x,p.y,cmd[0],cmd[1],sim.warpCd===0&&!sim.warpLock);
+          const ox=(this.rng()*2-1)*5,oy=(this.rng()*2-1)*5,tx=(cmd[0]+.5)*T+ox,ty=(cmd[1]+.5)*T+oy;
+          if(!sim.blocked(tx,ty,R)){this.ox=ox;this.oy=oy;}else{this.ox=0;this.oy=0;}
+        }
+        const q=this.path;
+        if(q.length>=2&&this.L.hasWarp&&Math.hypot((q[1][0]+.5)*T-p.x,(q[1][1]+.5)*T-p.y)<16)q.shift();
+        while(q.length){
+          const last=q.length===1,gx=(q[0][0]+.5)*T+(last?this.ox:0),gy=(q[0][1]+.5)*T+(last?this.oy:0);
+          if(Math.hypot(gx-p.x,gy-p.y)<5)q.shift();else break;
+        }
+        if(q.length){
+          const last=q.length===1,x=(q[0][0]+.5)*T+(last?this.ox:0)-p.x,y=(q[0][1]+.5)*T+(last?this.oy:0)-p.y;
+          const ang=Math.atan2(y,x)+this.drift,mag=Math.min(1,Math.hypot(x,y)/SPEED)*this.speedScale;
+          return[Math.cos(ang)*mag,Math.sin(ang)*mag];
+        }
+        this.path=null;
+      }
+      this.go.shift();
+    }
+  }
+}
+function runHumanPlan(L,seed){
+  prepare(L);const rng=mkRng(seed),clones=[];let sim;
+  for(let li=0;li<L.sol.length;li++){
+    const loop=L.sol[li];sim=new Sim(L,clones);const bot=new HumanThumbBot(L,loop.go,rng);
+    while(!sim.over){const d=bot.next(sim);if(!d)break;sim.step(d[0],d[1]);}
+    if(li<L.sol.length-1){
+      const extra=Math.floor(6+rng()*11);
+      for(let k=0;k<extra&&!sim.over;k++)sim.step(0,0);
+      if(sim.over&&!(sim.over==='caught'&&loop.end==='B'))return{ok:false,why:`Klon ${li+1}: ${sim.over}@${sim.tick}`};
+      clones.push({p:sim.rec,bait:loop.end==='B'});
+    }
+  }
+  return{ok:sim.over==='win',why:sim.over||'Ende'};
+}
+{
+  const targets=[[1,7,'Level 2'],[5,7,'Level 6'],[8,6,'Level 9'],[10,6,'Level 11'],[11,6,'Level 12'],[12,6,'Level 13'],[13,6,'Level 14'],[14,6,'Level 15']];
+  for(const [idx,need,label] of targets){
+    const L=prepare(LEVELS[idx]);let wins=0;const fails=[];
+    for(let seed=101;seed<=108;seed++){const r=runHumanPlan(L,seed);if(r.ok)wins++;else fails.push(`${seed}:${r.why}`);}
+    log(wins>=need,`Persona Menschlicher Daumen ${label} („${L.name}“): ${wins}/8 Seeds gewonnen (Ziel ≥${need}/8)${fails.length?' ['+fails.join(', ')+']':''}`);
+  }
+  const marginSpecs=[
+    {idx:5,label:'Level 6',pt:[6,1],other:[4,1],check:'hand'},
+    {idx:8,label:'Level 9',pt:[8,1],other:[6,1],check:'hand'},
+    {idx:10,label:'Level 11',pt:[6,1],other:[4,1],check:'hand+bait',di:0},
+    {idx:11,label:'Level 12',pt:[6,1],other:[4,1],check:'hand+bait',di:0},
+    {idx:13,label:'Level 14',pt:[6,1],other:[4,1],check:'hand'},
+    {idx:14,label:'Level 15',pt:[6,1],other:[4,1],check:'hand+bait',di:0}
+  ];
+  for(const m of marginSpecs){
+    const L=prepare(LEVELS[m.idx]),sim=new Sim(L,[]);
+    const bx=(m.pt[0]+.5)*T,by=(m.pt[1]+.5)*T,px=(m.other[0]+.5)*T,py=(m.other[1]+.5)*T;
+    let ok=true,bad=[];
+    for(const [dx,dy] of [[6,0],[-6,0],[0,6],[0,-6]]){
+      const cx=bx+dx,cy=by+dy;if(sim.blocked(cx,cy,R))continue;
+      if(Math.hypot(cx-px,cy-py)>=HAND||!sim.sees(cx,cy,px,py)){ok=false;bad.push(`hand(${dx},${dy})`);}
+      if(m.check==='hand+bait'){const d=L.drones[m.di];if(Math.hypot(cx-d.x,cy-d.y)>=d.range||!sim.sees(d.x,d.y,cx,cy)){ok=false;bad.push(`drone(${dx},${dy})`);}}
+    }
+    log(ok,`±6px-Margin ${m.label} („${L.name}“): ${ok?'sicher in allen 4 Richtungen':'Fehler: '+bad.join(',')}`);
+  }
+}
+
+// Persona 6a: Teleporter Ping-Pong & Klon-Warp 0-Drift
+{
+  const LW=prepare({name:'Warp-Test',theme:4,time:10,par:0,cap:1,tip:'',map:[
+    '#########',
+    '#S.1...P#',
+    '#..#...D#',
+    '#..2....#',
+    '#########'
+  ],links:{},sol:[]});
+  const s=new Sim(LW,[]);
+  let warps=0;
+  for(let t=0;t<45;t++){s.step(1,0);if(s.ev.some(e=>e.k==='warp'&&e.me))warps++;}
+  const distTo2=Math.hypot(s.pl.x-LW.warps['2'].x,s.pl.y-LW.warps['2'].y);
+  // 30 Ticks still auf Pad 2 stehen -> kein Ping-Pong!
+  const warpedAfterWait=[];
+  const s2=new Sim(LW,[]);let did=false;
+  for(let t=0;t<80;t++){s2.step(did?0:1,0);if(s2.ev.some(e=>e.k==='warp'&&e.me)){if(!did)did=true;else warpedAfterWait.push(t);}}
+  // Klon-Wiedergabe 0 Drift über Warp
+  const s3=new Sim(LW,[{p:s.rec,bait:false}]);let drift=false;
+  for(let t=0;t<s.rec.length-1;t++){s3.step(0,0);const q=s.rec[Math.min(t+1,s.rec.length-1)];if(s3.ents[0].x!==q[0]||s3.ents[0].y!==q[1]||s3.ents[0].gone)drift=true;}
+  log(warps===1&&warpedAfterWait.length===0&&!drift,'Persona 6a Teleporter: Kein Ping-Pong (warps='+warps+', nach 30 Ticks='+warpedAfterWait.length+') & Klon-Warp 0 Drift');
+}
+
+// Persona 6b: Zeit-Zelle Todes-Tick-Regression & Klon-schenkt-Zeit (nur 1×)
+{
+  const LC=prepare({name:'Cell-Death',theme:4,time:8,par:0,cap:1,tip:'',map:[
+    '#######','#..+.P#','#..X.D#','#..S..#','#######'
+  ],links:{X:{need:['a']}},sol:[]});
+  const s=new Sim(LC,[]);s.pl.x=3.5*T;s.pl.y=83;s.step(0,0);
+  log(s.over==='laser'&&!s.cellGot[0]&&s.limit===LC.loop,'Persona 6b Zeit-Zelle: Keine Gratis-Zeit im Laser-Todes-Tick');
+
+  const LC2=prepare({name:'Cell-Clone',theme:4,time:8,par:0,cap:2,tip:'',map:[
+    '#######','#..+.P#','#....D#','#..S..#','#######'
+  ],links:{},sol:[]});
+  const r1=new Sim(LC2,[]);for(let t=0;t<50;t++)r1.step(0,-1);
+  const r2=new Sim(LC2,[{p:r1.rec,bait:false}]);
+  let bonusCount=0;
+  for(let t=0;t<60;t++){r2.step(0,-1);if(r2.ev.some(e=>e.k==='cell'))bonusCount++;}
+  log(r2.limit===LC2.loop+CELL_BONUS&&bonusCount===1,'Persona 6b Zeit-Zelle: Klon schenkt genau 1× +3s (limit='+r2.limit+')');
+}
+
+// Persona 6c: Zeit-Schalter hold:120 exakt
+{
+  const LH=prepare({name:'Hold-Test',theme:4,time:10,par:0,cap:1,tip:'',map:[
+    '#########',
+    '#P..A..D#',
+    '#.a...S.#',
+    '#########'
+  ],links:{A:{need:['a'],hold:120}},sol:[]});
+  const s=new Sim(LH,[]);
+  s.pl.x=2.5*T;s.pl.y=2.5*T;s.step(0,0); // drückt a
+  const openOn=s.open[0];
+  s.pl.x=5.5*T;s.pl.y=2.5*T; // verlässt a bei t0
+  for(let k=0;k<60;k++)s.step(0,0);const open60=s.open[0];
+  for(let k=0;k<59;k++)s.step(0,0);const open119=s.open[0];
+  for(let k=0;k<2;k++)s.step(0,0);const open121=s.open[0];
+  log(openOn&&open60&&open119&&!open121,`Persona 6c Zeit-Schalter hold:120: offen(0)=${openOn}, offen(60)=${open60}, offen(119)=${open119}, zu(121)=${!open121}`);
+}
+
+// Persona 6d: Taktik-Gadgets (Chrono-Boost +3s & Phasen-Schild) — deterministisch & sauber
+{
+  const LG=prepare({name:'Gadget-Test',theme:4,time:8,par:0,cap:1,tip:'',map:[
+    '#######','#..$.P#','#..X.D#','#..S..#','#######'
+  ],links:{X:{need:['a']}},sol:[]});
+  const sTime=new Sim(LG,[],{bonusTime:CELL_BONUS});
+  log(sTime.limit===LG.loop+CELL_BONUS,'Persona 6d Chrono-Boost: Start-Limit exakt +3s ('+sTime.limit+' == '+(LG.loop+CELL_BONUS)+')');
+
+  const sSh=new Sim(LG,[],{shield:true});
+  sSh.pl.x=3.5*T;sSh.pl.y=83;sSh.step(0,0);
+  const survivedHit=!sSh.over&&sSh.shield===0&&sSh.shieldInv===45&&sSh.ev.some(e=>e.k==='shield');
+  sSh.step(0,0);
+  const survivedInv=!sSh.over&&sSh.shieldInv===44;
+  for(let k=0;k<44;k++)sSh.step(0,0);
+  const diedAfterInv=sSh.over==='laser';
+  log(survivedHit&&survivedInv&&diedAfterInv,`Persona 6d Phasen-Schild (Laser): überlebt=${survivedHit}, Schutzfenster=${survivedInv}, stirbt danach=${diedAfterInv}`);
+
+  const LD=prepare({name:'Shield-Drone',theme:1,time:10,par:0,cap:1,tip:'',map:[
+    '#######','#..P.D#','#..S..#','#######'
+  ],links:{},drones:[{c:3,r:1,from:88,to:92,speed:.5,range:150,half:40}],sol:[]});
+  const sDr=new Sim(LD,[],{shield:true});sDr.step(0,0);
+  const droneOk=!sDr.over&&sDr.shield===0&&sDr.shieldInv===45&&sDr.ev.some(e=>e.k==='shield');
+  log(droneOk,'Persona 6d Phasen-Schild (Drohne): fängt 1. Entdeckung sauber ab');
+
+  const detRun=()=>{const s=new Sim(LG,[],{bonusTime:CELL_BONUS,shield:true});s.pl.x=3.5*T;s.pl.y=83;for(let t=0;t<25;t++)s.step(0,0);return JSON.stringify(s.snap());};
+  log(detRun()===detRun(),'Persona 6d Determinismus: Identische Snapshots mit Chrono-Boost & Schild');
+
+  // Regression: L-Ecken-Wall-Clip-Exploit (arch-critic #1 & level-crafter #1)
+  const LCorn=prepare({name:'L-Corner',theme:0,time:10,par:0,cap:1,tip:'',map:[
+    '#######',
+    '#..#..#',
+    '#.S#..#',
+    '#.##..#',
+    '#..P.D#',
+    '#######'
+  ],links:{},sol:[]});
+  const sc=new Sim(LCorn,[]);
+  let clipped=false;
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    sc.pl.x=2.5*T;sc.pl.y=2.5*T;
+    for(let t=0;t<30;t++){const ox=sc.pl.x,oy=sc.pl.y;sc.step(dx,dy);if(sc.blocked(sc.pl.x,sc.pl.y,R)||Math.hypot(sc.pl.x-ox,sc.pl.y-oy)>SPEED+0.2)clipped=true;}
+  }
+  log(!clipped,'Regression L-Ecken-Kantenhilfe: 0 Wall-Clips & kein Teleport-Sprung');
+}
+
+// Level 15 („Zeitherr“) Komplettcheck: ALLE 9 Mechaniken aktiv!
+{
+  const L15=prepare(LEVELS[14]);
+  const has={door:L15.dev.some(d=>!d.laser),laser:L15.dev.some(d=>d.laser),trap:L15.dev.some(d=>d.inv),hold:L15.dev.some(d=>d.hold>0),drone:L15.drones.length>0,grate:L15.map.some(r=>r.includes('=')),loot:L15.loot.length>0,cell:L15.cells.length>0,warp:L15.hasWarp};
+  const allOk=Object.values(has).every(Boolean);
+  log(allOk,`Level 15 „${L15.name}“: Alle 9 Mechaniken aktiv (${Object.entries(has).map(([k,v])=>k+'='+v).join(', ')})`);
+}
+
+const f=res.filter(r=>!r[0]).length;
+log(!f,`Fertig: ${res.length-f} von ${res.length} Persona-Prüfungen bestanden`);
+window.done=res;
+</script></body></html>

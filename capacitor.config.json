@@ -1,0 +1,8 @@
+{
+  "appId": "de.chronoheist.app",
+  "appName": "Chrono Heist",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

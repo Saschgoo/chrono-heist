@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Chrono Heist Tests v2</title>
+<style>body{font:15px/1.5 Consolas,monospace;background:#0D1117;color:#EEF3FA;padding:20px}.ok{color:#6BE58F}.bad{color:#FF2E63}</style></head>
+<body><h1>Chrono Heist v2.0: Level-Tests</h1><pre id="o"></pre>
+<script type="module">
+/* Prüft exakt den Logik-Block aus ../index.html (15 Kampagnen- + 7 exklusive Tages-Coups = 22 Level):
+   1. Jedes Level ist mit Par-Klonen und kompletter Beute (3 Sterne) innerhalb sim.limit lösbar.
+   2. Gleiche Eingaben ergeben Tick für Tick den gleichen Zustand (kein Drift).
+   3. Mit einem Klon weniger als Par geht es nicht (inkl. Zeit-Zellen +, Teleporter 1↔2 & Dominanz-Map für hold).
+   4. Gold-Bestzeit (Blitz-Coup) liegt fair über Bot-Zeit und unter maximal möglicher Rundenzeit. */
+const html=await(await fetch('../index.html',{cache:'no-store'})).text();
+const src=new DOMParser().parseFromString(html,'text/html').getElementById('sim').textContent;
+const {T,LOOP,HAND,CELL_BONUS,WARP_CD,LEVELS,DAILY_LEVELS,Sim,prepare,runPlan}=new Function(src+';return{T,LOOP,HAND,CELL_BONUS,WARP_CD,LEVELS,DAILY_LEVELS,Sim,prepare,runPlan}')();
+const o=document.getElementById('o'),res=[];
+const log=(ok,s)=>{res.push([ok,s]);const d=document.createElement('div');d.className=ok?'ok':'bad';d.textContent=(ok?'OK    ':'FEHLER ')+s;o.append(d);};
+const popcnt=m=>{let n=0;while(m){n+=m&1;m>>=1;}return n;};
+
+/* Kein Klon: Halbkachel-Raster, echte Drohnen, Zeit-Zellen (+), Teleporter (1↔2), hold-Dominanz-Map */
+function soloPossible(L){
+  const baseLim=L.loop||LOOP,C=Math.min(L.cells.length,3),CM=1<<C,maxLim=baseLim+C*CELL_BONUS;
+  const w=L.w*2+1,h=L.h*2+1,free=(i,j)=>{for(const c of i%2?[(i-1)/2]:[i/2-1,i/2])for(const r of j%2?[(j-1)/2]:[j/2-1,j/2])if('#='.includes(L.at(c,r)))return false;return true;};
+  const cell=k=>[Math.floor((k%w)/2),Math.floor(Math.floor(k/w)/2)],dev=k=>{const i=k%w,j=Math.floor(k/w);for(const c of i%2?[(i-1)/2]:[i/2-1,i/2])for(const r of j%2?[(j-1)/2]:[j/2-1,j/2]){const d=L.dev.find(d=>d.id===L.at(c,r));if(d)return d;}return null;};
+  const holdDev=L.dev.find(d=>d.hold>0)||null;
+  const triggersHold=k=>{if(!holdDev)return false;const [c,r]=cell(k);return holdDev.need.length===1&&L.at(c,r)===holdDev.need[0]&&(k%w)%2&&Math.floor(k/w)%2;};
+  const opens=(d,k,t,hu)=>{const [c,r]=cell(k),on=d.need.length===1&&L.at(c,r)===d.need[0]&&(k%w)%2&&Math.floor(k/w)%2;const act=on||(d===holdDev&&hu>=t);return d.inv?!act:act;};
+  const s=new Sim(L,[]),cones=[];for(let t=0;t<=maxLim;t++)cones.push(L.drones.map(d=>({d,a:s.patrol(d,t)})));
+  const seen=(k,t)=>cones[t].some(c=>s.inCone(c.d,{a:c.a},{x:(k%w)*20,y:Math.floor(k/w)*20}));
+  const near=(k,p,rad=24)=>Math.hypot((k%w)*20-p.x,Math.floor(k/w)*20-p.y)<rad;
+  const addCells=(k,m)=>{for(let ci=0;ci<C;ci++)if(!(m&(1<<ci))&&near(k,L.cells[ci],24))m|=1<<ci;return m;};
+  const w1k=L.hasWarp?Math.round(L.warps['1'].y/20)*w+Math.round(L.warps['1'].x/20):-1;
+  const w2k=L.hasWarp?Math.round(L.warps['2'].y/20)*w+Math.round(L.warps['2'].x/20):-1;
+  const buckets=Array.from({length:maxLim+20},()=>new Map());
+  const push=(t,key,hu)=>{const b=buckets[t];if((b.get(key)??-1)<hu)b.set(key,hu);};
+  const st=Math.round(L.start.y/20)*w+Math.round(L.start.x/20),m0=addCells(st,0);
+  push(0,((st*2)<<C)|m0,0);
+  for(let t=0;t<maxLim;t++){
+    const b=buckets[t]; if(!b.size)continue;
+    for(const [q,hu] of b){
+      const mask=q&(CM-1),rest=q>>C,k=rest>>1,has=(rest&1)||near(k,L.dia)?1:0;
+      const lim=baseLim+popcnt(mask)*CELL_BONUS; if(t>lim)continue;
+      if(has&&near(k,L.portal))return t;
+      const huNow=triggersHold(k)?Math.max(hu,t+holdDev.hold):hu;
+      const i=k%w,j=Math.floor(k/w);
+      if(t+1<=lim&&!seen(k,t+1))push(t+1,((k*2+has)<<C)|mask,huNow);
+      if(L.hasWarp&&t+1<=lim){
+        if(near(k,L.warps['1'],18)&&!seen(w2k,t+1)){const m2=addCells(w2k,mask),h2=has||(near(w2k,L.dia)?1:0);push(t+1,((w2k*2+h2)<<C)|m2,huNow);}
+        else if(near(k,L.warps['2'],18)&&!seen(w1k,t+1)){const m2=addCells(w1k,mask),h2=has||(near(w1k,L.dia)?1:0);push(t+1,((w1k*2+h2)<<C)|m2,huNow);}
+      }
+      for(let a=-1;a<2;a++)for(let bb=-1;bb<2;bb++){
+        if(!a&&!bb)continue;const ni=i+a,nj=j+bb,n=nj*w+ni;
+        if(ni<1||nj<1||ni>=w-1||nj>=h-1||!free(ni,nj)||!free(ni,j)||!free(i,nj))continue;
+        const dt=a&&bb?8:6,t2=t+dt,m2=addCells(n,mask),lim2=baseLim+popcnt(m2)*CELL_BONUS;
+        if(t2>lim2)continue;
+        const d=dev(n);if(d){const inside=!d.laser&&dev(k)===d;if(!inside&&!opens(d,k,t,huNow)&&!opens(d,n,t2,huNow))continue;}
+        let bad=false;for(let u=t+1;u<=t2;u++)if(seen(u-t<dt/2?k:n,u)){bad=true;break;}
+        if(!bad)push(t2,((n*2+has)<<C)|m2,triggersHold(n)?Math.max(huNow,t2+holdDev.hold):huNow);
+      }
+    }
+  }
+  return -1;
+}
+/* Ein Klon: beide gemeinsam auf dem Kachelraster (ohne Drohnen). Unterstützt +, 1↔2 & hold-Dominanz-Map. */
+async function duoPossible(L){
+  const baseLim=L.loop||LOOP,C=Math.min(L.cells.length,3),CM=1<<C;
+  const w=L.w,N=w*L.h,wall=[],dv=[],pl=[];for(let k=0;k<N;k++){const ch=L.at(k%w,Math.floor(k/w));wall.push('#='.includes(ch));dv.push(L.dev.findIndex(d=>d.id===ch));pl.push(ch);}
+  const nb=wall.map((x,k)=>{if(x)return[];const out=[k],c=k%w,r=Math.floor(k/w);for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){if(!a&&!b)continue;const n=(r+b)*w+c+a;if(wall[n]||(a&&b&&(wall[r*w+c+a]||wall[(r+b)*w+c])))continue;out.push(n);}return out;});
+  if(L.hasWarp){const k1=L.warps['1'].r*w+L.warps['1'].c,k2=L.warps['2'].r*w+L.warps['2'].c;nb[k1].push(k2);nb[k2].push(k1);}
+  const at=p=>Math.floor(p.y/T)*w+Math.floor(p.x/T),D=at(L.dia),P=at(L.portal),S=at(L.start),s=new Sim(L,[]);
+  const cellIdx=L.cells.slice(0,C).map(at);
+  const ctr=k=>({x:(k%w+.5)*T,y:(Math.floor(k/w)+.5)*T}),hand=(a,b)=>{const p=ctr(a),q=ctr(b);return Math.hypot(p.x-q.x,p.y-q.y)<144&&s.sees(p.x,p.y,q.x,q.y);};
+  const H=new Uint8Array(N*N);for(let a=0;a<N;a++)if(!wall[a])for(let b=0;b<N;b++)if(!wall[b]&&hand(a,b))H[a*N+b]=1;
+  const holdIdx=L.dev.findIndex(d=>d.hold>0),holdSteps=holdIdx>=0?Math.ceil(L.dev[holdIdx].hold/11):0;
+  const open=(d,a,hs)=>{const x=L.dev[d],all=x.need.every(id=>a.some(k=>pl[k]===id)),act=all||(d===holdIdx&&hs>0),on=x.inv?!act:act;return on||(!x.laser&&a.some(k=>dv[k]===d));};
+  const addC=(k,m)=>{for(let i=0;i<C;i++)if(cellIdx[i]===k)m|=1<<i;return m;};
+  const maxSteps=Math.ceil((baseLim+C*CELL_BONUS)/11);
+  let cur=new Map([[((S*N+S)*3)*CM+addC(S,0),0]]);
+  for(let t=0;t<=maxSteps;t++){
+    const nx=new Map();if(t%10===0)await new Promise(r=>setTimeout(r));
+    for(const [q,hs] of cur){
+      const mask=q&(CM-1),rest=(q-mask)/CM;
+      if(t*11>baseLim+popcnt(mask)*CELL_BONUS)continue;
+      let h=rest%3,m=(rest-h)/3,c=Math.floor(m/N),p=m%N;
+      const hsNow=(holdIdx>=0&&L.dev[holdIdx].need.every(id=>c===p?pl[c]===id:(pl[c]===id||pl[p]===id)))?holdSteps:Math.max(0,hs-1);
+      for(const c2 of nb[c]){if(dv[c2]>=0&&c2!==c&&!open(dv[c2],[c],hsNow)&&!open(dv[c2],[c2],hsNow))continue; if(dv[c2]>=0&&c2!==c&&L.dev[dv[c2]].laser===false&&!open(dv[c2],[c],hsNow))continue;
+        for(const p2 of nb[p]){if(dv[p2]>=0&&p2!==p&&!open(dv[p2],[c,p],hsNow)&&!open(dv[p2],[c2,p],hsNow))continue;
+          let h2=h;if(!h2){if(p2===D)h2=2;else if(c2===D)h2=1;}if(h2===1&&H[c2*N+p2])h2=2;
+          if(h2===2&&p2===P)return t*11;
+          const m2=addC(p2,addC(c2,mask)),k2=((c2*N+p2)*3+h2)*CM+m2;
+          if((nx.get(k2)??-1)<hsNow)nx.set(k2,hsNow);}}
+    }
+    cur=nx;
+  }
+  return -1;
+}
+window.api={LEVELS,DAILY_LEVELS,Sim,prepare,runPlan,soloPossible,duoPossible,HAND,CELL_BONUS,WARP_CD};
+log(HAND===98,'Übergabe-Reichweite HAND = '+HAND+' px');
+log(CELL_BONUS===180&&WARP_CD===28,'Chrono-Konstanten CELL_BONUS=180 (+3s), WARP_CD=28');
+/* Gegenproben */
+{const v=soloPossible(prepare(LEVELS[0]));log(v>0,'Gegenprobe: Level 1 ohne Klon lösbar, gefunden: '+(v/60).toFixed(2)+' s');}
+for(const i of[1,5]){const v=await duoPossible(prepare(LEVELS[i]));log(v>0,`Gegenprobe: Level ${i+1} mit 1 Klon lösbar, gefunden: ${(v/60).toFixed(2)} s`);}
+const noBait=()=>{const L=LEVELS[8],m=[...L.map];m[1]='#P..D..=....#';return{...L,map:m,ready:false,drones:L.drones.map(d=>({c:d.c,r:d.r,from:d.from,to:d.to,speed:d.speed,range:d.range,half:d.half}))};};
+{const v=soloPossible(prepare(noBait()));log(v<0,'Level 9: Drohne ohne Köder '+(v<0?'unpassierbar':'passierbar in '+(v/60).toFixed(2)+' s'));}
+/* Level 13 Gegenprobe: ohne Zeit-Zellen '+' muss es unlösbar sein! */
+{
+  const L13no={...LEVELS[12],map:LEVELS[12].map.map(r=>r.replace(/\+/g,'.')),ready:false};
+  prepare(L13no);
+  const rp=runPlan(L13no,L13no.sol),sp=soloPossible(L13no),dp=await duoPossible(L13no);
+  log(!!rp.fail&&sp<0&&dp<0,'Level 13 „Zeitgewinn“: ohne Zeit-Zellen (+) unmöglich (Plan='+rp.fail+', solo='+sp+', duo='+dp+')');
+}
+
+const ALL=[...LEVELS.map((L,i)=>['Level '+(i+1),L]),...DAILY_LEVELS.map((L,i)=>['Daily '+(i+1),L])];
+for(const [tag,L] of ALL){
+  prepare(L);const n=`${tag} „${L.name}“ (${L.time}s${L.cells.length?' +'+L.cells.length*3+'s':''})`,bad=L.map.some(r=>r.length!==L.w);if(bad){log(false,n+': Kartenzeilen ungleich lang');continue;}
+  const a=runPlan(L,L.sol),loot=a.sim.got.every(Boolean),used=a.clones.length,botSec=a.sim.tick/60,maxTime=L.time+L.cells.length*(CELL_BONUS/60);
+  log(!a.fail&&loot&&used===L.par,`${n}: ${a.fail||`3 Sterne mit ${used} Klon(en) in ${botSec.toFixed(2)} s`}${loot?'':' (Beute fehlt)'}`);
+  const goldOk=typeof L.gold==='number'&&L.gold>botSec&&L.gold<=maxTime&&L.gold>=botSec*1.1;
+  log(goldOk,`${n}: Gold-Ziel ${L.gold}s (Bot ${botSec.toFixed(2)}s, max ${maxTime}s)`);
+  const b=runPlan(L,L.sol);log(JSON.stringify(a.hist)===JSON.stringify(b.hist)&&JSON.stringify(a.clones)===JSON.stringify(b.clones),`${n}: Wiederholung identisch (${a.hist.length} Ticks)`);
+  const drift=a.clones.every((c,j)=>a.hist.every((s,t)=>{if(s.e[j].gone)return true;const q=c.p[Math.min(t,c.p.length-1)];return s.e[j].x===q[0]&&s.e[j].y===q[1];}));log(drift,`${n}: Klone ohne Drift`);
+  if(L.par>=1){const s=soloPossible(L);log(s<0,`${n}: ohne Klon ${s<0?'unmöglich':'möglich in '+(s/60).toFixed(2)+' s'}`);}
+  if(L.par>=2){const s=await duoPossible(L);log(s<0,`${n}: mit 1 Klon ${s<0?'unmöglich':'möglich in ca. '+(s/60).toFixed(2)+' s'}`);}
+}
+const f=res.filter(r=>!r[0]).length;log(!f,`Fertig: ${res.length-f} von ${res.length} Prüfungen bestanden`);window.done=res;
+</script></body></html>

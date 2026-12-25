@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Chrono Heist UI-Test</title></head><body>
+<!-- Spielt alle Kampagnen- & Daily-Level mit dem Bot durch die echte Oberfläche (Knöpfe, Rewind, Köder-Dialog, Ergebnis, Gold-Medaille).
+     Achtung: überschreibt den Spielstand dieser Adresse (localhost). -->
+<script>
+fetch('../index.html',{cache:'no-store'}).then(r=>r.text()).then(html=>{
+  localStorage.removeItem('chrono-heist-1');
+  const hook=`window.EV=s=>eval(s);window.ui=[];window.uiResults=[];window.dailyResults=[];window.speed=1;
+  async function runThrough(label,startFn,plan,isDaily,idx){
+    const wait=f=>new Promise((r,j)=>{const t0=performance.now(),k=()=>f()?r():performance.now()-t0>60000?j(new Error('Zeit um in '+label+', Modus '+mode)):setTimeout(k,15);k()});
+    startFn();let bot=null;let k=0;input=()=>{if(!bot)return[0,0];const d=bot.next(sim);if(!d){bot.done=true;return[0,0];}return d[0]||d[1]?d:[1e-9,0];};
+    for(;k<plan.length;k++){await wait(()=>mode==='ready');bot=new Bot(L,plan[k].go);
+      if(k<plan.length-1){if(plan[k].end==='B'){await wait(()=>mode==='caught');bot=null;$('cYes').click();}else{await wait(()=>bot.done);bot=null;$('rew').click();}await wait(()=>mode==='ready'&&clones.length===k+1);}}
+    await wait(()=>mode==='result'||mode==='hit'||mode==='caught');
+    const stars=isDaily?((save.daily.done[dailyKey]&&save.daily.done[dailyKey].stars)||0):(save.stars[idx]||0);
+    const gold=$('goldBadge').classList.contains('on');
+    const row={level:idx+1,daily:isDaily,name:L.name,mode,stars,gold,title:$('rTitle').textContent};
+    (isDaily?dailyResults:uiResults).push(row);
+    ui.push(label+': '+mode+', Sterne '+stars+'/7, Gold='+gold+', '+row.title);
+    bot=null;return row;
+  }
+  window.playLevel=i=>runThrough('Level '+(i+1),()=>load(i),LEVELS[i].sol,false,i);
+  window.playDaily=i=>runThrough('Daily '+(i+1),()=>loadDaily(i),DAILY_LEVELS[i].sol,true,i);
+  window.playAll=async()=>{ui.length=0;uiResults.length=0;for(let i=0;i<LEVELS.length;i++)await playLevel(i);return uiResults;};
+  window.playAllDaily=async()=>{dailyResults.length=0;for(let i=0;i<DAILY_LEVELS.length;i++)await playDaily(i);return dailyResults;};
+  menu();requestAnimationFrame(t`;
+  document.open();document.write(html.replace('menu();requestAnimationFrame(t',()=>hook));document.close();
+});
+</script></body></html>
