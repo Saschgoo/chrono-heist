@@ -22,7 +22,9 @@ Braucht nur Python 3 und Chrome oder Edge. Der Lauf muss vor jedem Commit mit Ex
 
 ## Live stellen (GitHub Pages)
 
-[`deploy.yml`](.github/workflows/deploy.yml) baut bei jedem Push auf `main` oder `master` den Ordner `www/` und veröffentlicht ihn per HTTPS.
+**Live:** https://saschgoo.github.io/chrono-heist/ (jeder `git push` auf `main` aktualisiert die Seite). Für eine eigene Kopie:
+
+[`deploy.yml`](.github/workflows/deploy.yml) baut bei jedem Push auf `main` den Ordner `www/` und veröffentlicht ihn per HTTPS.
 
 1. Leeres Repository auf GitHub anlegen. Im kostenlosen Tarif muss es öffentlich sein.
 2. Dort unter **Settings → Pages → Build and deployment** als Source **GitHub Actions** wählen.
@@ -33,10 +35,10 @@ Braucht nur Python 3 und Chrome oder Edge. Der Lauf muss vor jedem Commit mit Ex
    ```
 
    ```powershell
-   git push -u origin master
+   git push -u origin main
    ```
 
-Nach ein bis zwei Minuten steht das Spiel unter `https://DEIN-NAME.github.io/chrono-heist/`. Den Stand zeigt der Reiter **Actions**. Wurde vor Schritt 2 gepusht, dort den fehlgeschlagenen Lauf einfach neu starten.
+Nach ein bis zwei Minuten steht das Spiel unter `https://DEIN-NAME.github.io/chrono-heist/`. Den Stand zeigt der Reiter **Actions**. Wurde vor Schritt 2 gepusht, dort den fehlgeschlagenen Lauf einfach neu starten. Der Branch muss `main` heißen: GitHub lässt für Pages sonst je nach Reihenfolge nichts anderes zu.
 
 ## Playtest-Feedback einsammeln
 
