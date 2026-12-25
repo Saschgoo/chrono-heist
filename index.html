@@ -214,6 +214,8 @@ footer button:disabled{opacity:.4}
 .vault-inv div b{font-size:14px;color:var(--ink)}
 .tab .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-left:4px;vertical-align:middle}
 #pCtrl{min-height:44px;border:1px solid var(--cyan);color:var(--cyan);background:#12252E}
+#pFb{min-height:44px;border:1px solid var(--line);color:var(--dim)}
+#fbBtn{flex-shrink:0;align-self:center;min-height:44px;padding:0 16px;margin-top:4px;color:var(--dim);font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 #goldBadge.gadget{border-color:var(--warp);color:#E5C2FF;background:rgba(192,110,255,.12)}
 @media(max-height:660px){footer button{height:48px}#lv button{min-height:50px}#lv{max-height:50vh}#menu .in>p{display:none}#dpad{grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,44px);gap:4px}.slot-reels .reel,.mem-grid .mcard{min-height:62px}.card{padding:14px calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}.card h2{font-size:26px}.card p{margin-bottom:8px;font-size:15px}#goals{margin:6px 0 10px}#goals svg{width:34px;height:34px}#goldBadge{margin-bottom:8px;min-height:32px;font-size:14px}.btn{min-height:46px;font-size:17px}}
 @media(prefers-reduced-motion:reduce){#rew.pulse{animation:none;box-shadow:0 0 0 5px rgba(0,240,255,.4)}#scrubKnob{animation:none}#goldBadge.on::after{animation:none}}
@@ -267,6 +269,7 @@ footer button:disabled{opacity:.4}
     <button id="vaultBtn" type="button"><span><b>🎰 Tresor</b><small>Slot · Memory</small></span><span id="vaultBadge">1 ◆</span></button>
   </div>
   <div id="lv"></div>
+  <button id="fbBtn" type="button">Feedback kopieren</button>
 </div></section>
 
 <section class="over" id="tutModal" hidden><div class="card">
@@ -354,7 +357,7 @@ footer button:disabled{opacity:.4}
     <button class="btn gold" id="pResume">Weiter</button>
     <div class="row"><button class="btn" id="pTip">Tipp</button><button class="btn" id="pRetry">Nochmal</button><button class="btn" id="pShareCode">Teilen</button></div>
     <div class="row"><button class="btn" id="pCtrl" type="button">Steuerung: Stick</button><button class="btn" id="pHelp" type="button">Anleitung</button></div>
-    <button class="btn" id="pGhost" type="button">Geist: AN</button>
+    <div class="row"><button class="btn" id="pGhost" type="button">Geist: AN</button><button class="btn" id="pFb" type="button">Feedback kopieren</button></div>
     <button class="btn" id="pMenu">Levelauswahl</button>
   </div>
 </div></section>
@@ -946,8 +949,10 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const coarse=matchMedia('(pointer:coarse)').matches;
 const KEY='chrono-heist-1';
 const capPlugins=()=>window.Capacitor&&window.Capacitor.Plugins||{};
+/* Playtest-Zähler pro Level: a Versuche, r Rewinds, w Siege, g Gadgets, s/d Versuche mit Stick/Steuerkreuz. Bleiben auf dem Gerät. */
+const PT_FIELDS=['a','r','w','g','s','d'];
 const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
-let save={stars:{},best:{},mute:false,hints:{},daily:{done:{},streak:0,lastDate:''},ghost:{},showGhost:true,ach:{},ctrl:'stick',seenTut:false,inv:{time:0,shield:0,trace:0,slow:0},vault:{date:'',tokens:0,stats:{wins:0,stars3:0,dailyWin:0,tech:0,rewinds:0},quests:[]}};
+let save={stars:{},best:{},mute:false,hints:{},daily:{done:{},streak:0,lastDate:''},ghost:{},showGhost:true,ach:{},ctrl:'stick',seenTut:false,inv:{time:0,shield:0,trace:0,slow:0},vault:{date:'',tokens:0,stats:{wins:0,stars3:0,dailyWin:0,tech:0,rewinds:0},quests:[]},pt:{}};
 function normalizeSave(){
   if(!isObj(save.stars))save.stars={};
   if(!isObj(save.best))save.best={};
@@ -968,6 +973,8 @@ function normalizeSave(){
   for(const k of['wins','stars3','dailyWin','tech','rewinds'])save.vault.stats[k]=Math.max(0,save.vault.stats[k]|0);
   if(!Array.isArray(save.vault.quests))save.vault.quests=[];
   else save.vault.quests=save.vault.quests.filter(q=>isObj(q)&&typeof q.id==='string'&&typeof q.stat==='string'&&Number.isFinite(q.goal)&&q.goal>0&&Number.isFinite(q.prog));
+  const pt=isObj(save.pt)?save.pt:{}; save.pt={};
+  for(const k of Object.keys(pt))if(/^(c\d{1,2}|d\d{1,2}|x)$/.test(k)&&isObj(pt[k])){save.pt[k]={};for(const f of PT_FIELDS)save.pt[k][f]=Math.max(0,pt[k][f]|0);}
 }
 try{const parsed=JSON.parse(localStorage.getItem(KEY)||'{}');if(isObj(parsed))save={...save,...parsed};}catch(e){}
 normalizeSave();
@@ -1071,6 +1078,36 @@ function input(){ let x=0,y=0; for(const k in KEYS)if(keys[k]){x+=KEYS[k][0];y+=
   if(!x&&!y&&(dpadVec[0]||dpadVec[1])){x=dpadVec[0];y=dpadVec[1];}
   if(!x&&!y&&joy.id!==null){const m=Math.hypot(joy.dx,joy.dy);if(m>5){const k=Math.min(1,m/26)/m;x=joy.dx*k;y=joy.dy*k;}}
   return[x,y]; }
+
+/* ---------- Playtest-Feedback: anonym, nur lokal, wird ausschließlich per Knopf in die Zwischenablage kopiert ---------- */
+function ptBump(...fields){
+  const k=levelKind==='custom'?'x':(levelKind==='daily'?'d':'c')+li;
+  const row=save.pt[k]||(save.pt[k]=Object.fromEntries(PT_FIELDS.map(f=>[f,0])));
+  for(const f of fields)row[f]++;
+  store();
+}
+function buildFeedbackReport(){
+  const cnt=(n,one,many)=>n+' '+(n===1?one:many),sum=f=>Object.values(save.pt).reduce((a,r)=>a+r[f],0);
+  const rows=[...LEVELS.map((L,i)=>['c'+i,`L${i+1} ${L.name}`]),...DAILY_LEVELS.map((L,i)=>['d'+i,`Tages-Coup ${L.name}`]),['x','Eigene Tresore']].filter(([k])=>save.pt[k]);
+  if(!rows.length)return'';
+  const solved=LEVELS.filter((_,i)=>save.stars[i]).length,stars=LEVELS.reduce((a,_,i)=>a+[1,2,4].filter(b=>(save.stars[i]||0)&b).length,0);
+  return['Chrono Heist · Testbericht',
+    `Gelöst: ${solved}/${LEVELS.length} Level, ${stars}/${LEVELS.length*3} Sterne`,
+    `Steuerung: ${save.ctrl==='dpad'?'Steuerkreuz':'Daumen-Stick'} (Versuche: Stick ${sum('s')}, Kreuz ${sum('d')})`,'',
+    ...rows.map(([k,name])=>{const r=save.pt[k];return`${name}: ${cnt(r.a,'Versuch','Versuche')}, ${cnt(r.r,'Rewind','Rewinds')}, ${r.w?cnt(r.w,'Sieg','Siege'):'nicht gelöst'}${r.g?', '+cnt(r.g,'Gadget','Gadgets'):''}`;}),
+    '','Das fand ich gut / das hat genervt: '].join('\n');
+}
+async function copyText(text){
+  try{await navigator.clipboard.writeText(text);return true;}catch(e){}
+  const ta=document.createElement('textarea'); ta.value=text; ta.readOnly=true; ta.style.cssText='position:fixed;left:0;top:0;opacity:0;user-select:text;-webkit-user-select:text';
+  document.body.append(ta); ta.select(); ta.setSelectionRange(0,text.length);
+  let ok=false; try{ok=document.execCommand('copy');}catch(e){} ta.remove(); return ok;
+}
+async function copyFeedback(){
+  wake(); const text=buildFeedbackReport();
+  if(!text){toast('Spiel erst ein Level, dann gibt es etwas zu berichten.',3200);return;}
+  toast(await copyText(text)?'Testbericht kopiert! Jetzt in WhatsApp oder Mail einfügen.':'Kopieren hat nicht geklappt. Bitte im Browser erlauben.',3600);
+}
 
 /* ---------- Tages-Quests, Tresor-Casino & Taktik-Gadgets ---------- */
 const strHash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;};
@@ -1325,7 +1362,7 @@ function buildTracePoints(lv,cloneIdx){
 function activateArmedGadget(){
   if(!armedGadget||(save.inv[armedGadget]|0)<1){armedGadget='';return;}
   const id=armedGadget; armedGadget=''; activeGadget=id; runUsedGadget=true;
-  save.inv[id]=Math.max(0,(save.inv[id]|0)-1); store();
+  save.inv[id]=Math.max(0,(save.inv[id]|0)-1); ptBump('g');
   if(id==='time'){
     sim.limit+=CELL_BONUS; A=B=sim.snap(); if(hist.length)hist[0]=B;
     floats.push({x:sim.pl.x,y:sim.pl.y-12,txt:'+3s',col:MI,p:0});
@@ -1493,7 +1530,7 @@ function rewind(next){
   updateScrubUI();
 }
 function keep(bait){
-  if(clones.length<L.cap){clones=[...clones,{p:sim.rec,bait,usedGadget:!!activeGadget}];bumpQuestStat('rewinds',1);}
+  if(clones.length<L.cap){clones=[...clones,{p:sim.rec,bait,usedGadget:!!activeGadget}];ptBump('r');bumpQuestStat('rewinds',1);}
   else toast('Kein Klon mehr frei. „Klon weg“ macht Platz.');
   $('rew').classList.remove('pulse');
   rewind(()=>{begin(); if(bait){tone(440,.12,'triangle',.11);tone(659.25,.18,'sine',.12,659.25,.055);} else{tone(523.25,.12,'triangle',.11);tone(659.25,.18,'sine',.12,659.25,.055);}});
@@ -1574,7 +1611,7 @@ function tick(){
   const [ix,iy]=input();
   if(joy.id===null&&!dpadVec[0]&&!dpadVec[1]&&!Object.values(keys).some(Boolean))armed=true;
   if(mode==='ready'){
-    if(armed&&(ix||iy||joy.id!==null)){ if(scrubTick>0){A=B=hist[0];resetScrub();hud();} mode='run'; if(armedGadget)activateArmedGadget(); updateScrubUI(); updateGadgetBar(); chrome(); }
+    if(armed&&(ix||iy||joy.id!==null)){ if(scrubTick>0){A=B=hist[0];resetScrub();hud();} mode='run'; ptBump('a',save.ctrl==='dpad'?'d':'s'); if(armedGadget)activateArmedGadget(); updateScrubUI(); updateGadgetBar(); chrome(); }
     else return;
   }
   if(mode!=='run')return;
@@ -1622,7 +1659,7 @@ function win(){ mode='won';setFF(false);activeGadget='';tracePts=null;updateScru
     save.daily.done[dk]={stars:prev.stars|m,best:bestT};
     if(bestT>=1e9)bestT=t;
   }
-  store();
+  ptBump('w');
   const doneQ=[bumpQuestStat('wins',1,true)];
   if(m===7)doneQ.push(bumpQuestStat('stars3',1,true));
   if(levelKind==='daily')doneQ.push(bumpQuestStat('dailyWin',1,true));
@@ -2062,6 +2099,7 @@ $('pResume').onclick=closePause;$('pTip').onclick=()=>{closePause();toast(L.tip,
 $('pRetry').onclick=()=>{closePause();loadLevel(levelKind==='custom'?customLevel:levelKind==='daily'?DAILY_LEVELS[dailyIdx]:LEVELS[li],levelKind,li);};
 $('pShareCode').onclick=()=>{closePause();shareLevelCode();};$('pMenu').onclick=menu;
 $('pCtrl').onclick=()=>{wake();save.ctrl=save.ctrl==='dpad'?'stick':'dpad';store();updateCtrlUI();resize();toast(save.ctrl==='dpad'?'Steuerkreuz aktiv':'Daumen-Stick aktiv');};
+$('fbBtn').onclick=$('pFb').onclick=copyFeedback;
 $('pHelp').onclick=()=>{wake();openTutModal(null);};
 $('helpBtn').onclick=()=>{wake();openTutModal(null);};
 $('tutStick').onclick=()=>{wake();save.ctrl='stick';store();updateCtrlUI();resize();};

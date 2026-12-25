@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Vollautomatischer End-to-End-, Editor- & Ergonomie-Testläufer für Chrono Heist v2.0."""
+"""Vollautomatischer End-to-End-, Editor- & Ergonomie-Testläufer für Chrono Heist.
+
+Die Teile laufen parallel in je einem eigenen Browser mit eigenem Profil; die Ausgabe
+erscheint gesammelt pro Teil. CHRONO_TEST_WORKERS=1 schaltet auf nacheinander um.
+"""
 import base64
+import concurrent.futures
 import functools
 import hashlib
 import http.server
@@ -18,12 +23,25 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHOT_DIR = r"C:\Users\sasch\.gemini\antigravity\brain\cdb40479-a874-4f86-bb32-75024fba2a10\scratch"
+SHOT_DIR = os.path.join(ROOT, "tests", "shots")
+UI_SHARDS = 8
 CHROME_CANDIDATES = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
+
+
+_out = threading.local()
+
+
+def say(text, flush=True):
+    """Sammelt die Zeilen eines parallelen Teils, damit sie am Stück erscheinen."""
+    buf = getattr(_out, "buf", None)
+    if buf is None:
+        print(text, flush=flush)
+    else:
+        buf.append(text)
 
 
 def find_chrome():
@@ -46,6 +64,13 @@ def free_port():
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
+
+
+class QuietServer(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Schließt der Browser eine Verbindung mitten im Laden, ist das kein Testfehler.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class SimpleWS:
@@ -196,7 +221,7 @@ class CDPClient:
         out = os.path.join(SHOT_DIR, filename)
         with open(out, "wb") as f:
             f.write(base64.b64decode(res["data"]))
-        print(f"OK     Screenshot gespeichert: {out}", flush=True)
+        say(f"OK     Screenshot gespeichert: {out}", flush=True)
 
     def close(self):
         self.ws.close()
@@ -211,7 +236,7 @@ def png_size(path):
 
 
 def check_static():
-    print("\n=== 1. Statische App- & Asset-Prüfung (v2.0) ===", flush=True)
+    say("\n=== 1. Statische App- & Asset-Prüfung (v2.0) ===", flush=True)
     errs = []
     with open(os.path.join(ROOT, "index.html"), "r", encoding="utf-8") as f:
         html = f.read()
@@ -221,10 +246,23 @@ def check_static():
         cap = json.load(f)
     with open(os.path.join(ROOT, "manifest.webmanifest"), "r", encoding="utf-8") as f:
         man = json.load(f)
+    texts = {}
+    for rel in (".github/workflows/deploy.yml", "README.md", ".gitignore"):
+        p = os.path.join(ROOT, *rel.split("/"))
+        texts[rel] = open(p, "r", encoding="utf-8").read() if os.path.isfile(p) else ""
+    wf, readme = texts[".github/workflows/deploy.yml"], texts["README.md"]
+    sim_src = html.split('<script id="sim">')[1].split("</script>")[0]
     checks = [
+        ("deploy.yml baut www/ per sync_www.py & veröffentlicht nur www/", "run: python scripts/sync_www.py" in wf and "path: www\n" in wf and "actions/upload-pages-artifact@" in wf and "actions/deploy-pages@" in wf),
+        ("deploy.yml: Pages-Rechte, Umgebung & main/master-Trigger", all(k in wf for k in ("pages: write", "id-token: write", "name: github-pages", "branches: [main, master]"))),
+        ("deploy.yml baut vor dem Hochladen", 0 < wf.find("sync_www.py") < wf.find("actions/upload-pages-artifact@") < wf.find("actions/deploy-pages@")),
+        ("README: Start, Test, Pages & Capacitor beschrieben", all(k in readme for k in ("python -m http.server 8123 --bind 127.0.0.1", "python -u tests/run_all.py", "GitHub Actions", "npm run cap:sync"))),
+        ("Feedback-Funktion vorhanden & sendet nichts", all(k in html for k in ('id="fbBtn"', 'id="pFb"', "buildFeedbackReport")) and not any(k in html for k in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket"))),
+        ("Sim-Block pur (kein DOM, Zufall, Uhr, Module)", not any(k in sim_src for k in ("document.", "window.", "Math.random", "Date.", "new Date", "performance.", "import ", "export "))),
+        ("Testbilder bleiben außerhalb des Repos", "tests/shots/" in texts[".gitignore"]),
         ("Keine Google-Fonts-Referenz", "fonts.googleapis.com" not in html),
         ("viewport-fit=cover vorhanden", "viewport-fit=cover" in html),
-        ("sw.js registriert & v6 Cache", "sw.js" in html and "chrono-heist-v6" in sw),
+        ("sw.js registriert & v7 Cache", "sw.js" in html and "chrono-heist-v7" in sw),
         ("Capacitor Haptics/Preferences Bridge", "Preferences" in html and "Haptics" in html),
         ("Capacitor webDir == 'www'", cap.get("webDir") == "www"),
         ("manifest ohne kombiniertes 'any maskable'", all(ic.get("purpose") != "any maskable" for ic in man.get("icons", []))),
@@ -243,7 +281,7 @@ def check_static():
         ("Kein unsicheres eval( in index.html", "eval(" not in html),
     ]
     for label, ok in checks:
-        print(f"{'OK    ' if ok else 'FEHLER'} {label}", flush=True)
+        say(f"{'OK    ' if ok else 'FEHLER'} {label}", flush=True)
         if not ok:
             errs.append(label)
 
@@ -251,18 +289,29 @@ def check_static():
         try:
             with open(os.path.join(ROOT, rel), "r", encoding="utf-8") as f:
                 json.load(f)
-            print(f"OK     {rel} ist valides JSON", flush=True)
+            say(f"OK     {rel} ist valides JSON", flush=True)
         except Exception as e:
-            print(f"FEHLER {rel}: {e}", flush=True)
+            say(f"FEHLER {rel}: {e}", flush=True)
             errs.append(rel)
 
     for rel, expected in ((os.path.join("icons", "icon-192.png"), (192, 192)), (os.path.join("icons", "icon-512.png"), (512, 512))):
         sz = png_size(os.path.join(ROOT, rel)) if os.path.isfile(os.path.join(ROOT, rel)) else None
         ok = sz == expected
-        print(f"{'OK    ' if ok else 'FEHLER'} {rel} PNG {sz} == {expected}", flush=True)
+        say(f"{'OK    ' if ok else 'FEHLER'} {rel} PNG {sz} == {expected}", flush=True)
         if not ok:
             errs.append(f"{rel} ({sz})")
     return errs
+
+
+def check_www_build():
+    """Baut www/ und vergleicht den Inhalt bytegenau mit den Quellen (genau das landet auf GitHub Pages)."""
+    subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "sync_www.py")], check=True, stdout=subprocess.DEVNULL)
+    www = os.path.join(ROOT, "www")
+    got = sorted(os.path.relpath(os.path.join(d, f), www).replace(os.sep, "/") for d, _, fs in os.walk(www) for f in fs)
+    want = sorted(["index.html", "sw.js", "manifest.webmanifest"] + ["icons/" + f for f in os.listdir(os.path.join(ROOT, "icons"))])
+    same = got == want and all(open(os.path.join(www, f), "rb").read() == open(os.path.join(ROOT, f), "rb").read() for f in want)
+    say(f"{'OK    ' if same else 'FEHLER'} www/ enthält genau die Produktions-Dateien ({len(got)})")
+    return [] if same else [f"www/ weicht ab: {got}"]
 
 
 def wait_for_done(cdp, label, timeout=180):
@@ -272,7 +321,7 @@ def wait_for_done(cdp, label, timeout=180):
         if done is not None:
             errs = []
             for ok, msg in done:
-                print(f"{'OK    ' if ok else 'FEHLER'} {msg}", flush=True)
+                say(f"{'OK    ' if ok else 'FEHLER'} {msg}", flush=True)
                 if not ok:
                     errs.append(msg)
             return errs
@@ -285,7 +334,7 @@ def wait_for_done(cdp, label, timeout=180):
 def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
     label = f"{width}x{height}"
     thumb_min = 64 if width >= 390 else 48
-    print(f"\n=== 5. E2E-, Editor- & Ergonomie-Audit (/index.html, {label}) ===", flush=True)
+    say(f"\n=== 5. E2E-, Editor- & Ergonomie-Audit (/index.html, {label}) ===", flush=True)
     cdp.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": dpr, "mobile": True})
     cdp.navigate(f"{base}/index.html")
     cdp.eval_js("localStorage.removeItem('chrono-heist-1');")
@@ -320,6 +369,8 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
           const hr = document.getElementById('helpBtn').getBoundingClientRect();
           ok(ar.width >= 44 && ar.height >= 44 && ar.right <= W + 1, '[{label}] Trophäen-Button >= 44x44px (' + Math.round(ar.width) + 'x' + Math.round(ar.height) + ')');
           ok(ir.width >= 44 && ir.height >= 44 && ir.right <= W + 1, '[{label}] Code-Button >= 44x44px (' + Math.round(ir.width) + 'x' + Math.round(ir.height) + ')');
+          const fr = document.getElementById('fbBtn').getBoundingClientRect();
+          ok(fr.width >= 44 && fr.height >= 44 && fr.bottom <= H + 1, '[{label}] Feedback-Knopf im Menü >= 44px (' + Math.round(fr.width) + 'x' + Math.round(fr.height) + ')');
           ok(hr.width >= 44 && hr.height >= 44 && hr.right <= W + 1, '[{label}] Hilfe-Button (?) >= 44x44px (' + Math.round(hr.width) + 'x' + Math.round(hr.height) + ')');
 
           // Trophäen-Modal öffnen & Overflow prüfen
@@ -369,7 +420,7 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
           document.getElementById('bMenu').click(); await sleep(60);
           const pCard = document.querySelector('#pause .card').getBoundingClientRect();
           const gBtn = document.getElementById('pGhost').getBoundingClientRect();
-          ok(pCard.top >= -1 && pCard.bottom <= H + 1 && gBtn.height >= 44, '[{label}] Pause-Card inkl. Geist-Toggle passt in Viewport');
+          ok(pCard.top >= -1 && pCard.bottom <= H + 1 && gBtn.height >= 44 && document.getElementById('pFb').getBoundingClientRect().height >= 44, '[{label}] Pause-Card inkl. Geist-Toggle & Feedback passt in Viewport');
           document.getElementById('pCtrl').click(); await sleep(40);
           document.getElementById('pResume').click(); await sleep(60);
           const dpVis = !document.getElementById('dpad').hidden;
@@ -535,6 +586,34 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
         )
         cdp.screenshot("dpad_v21.png")
 
+        # Playtest-Feedback: Zähler, Bericht, Zwischenablage (abgefangen, damit die echte unberührt bleibt) & Normalisierung
+        fb = cdp.eval_js(
+            """(async () => {
+              const out = [], ok = (c, m) => out.push([!!c, m]);
+              let clip = null, fail = false;
+              Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => fail ? Promise.reject(new Error('zu')) : (clip = t, Promise.resolve()) } });
+              EV('save.pt = {}; save.ctrl = "stick"; menu();');
+              document.getElementById('fbBtn').click(); await new Promise(r => setTimeout(r, 30));
+              ok(clip === null, 'Feedback: ohne Spielrunde wird nichts kopiert');
+              await playLevel(1);
+              const row = EV('JSON.stringify(save.pt)');
+              ok(row === '{"c1":{"a":2,"r":1,"w":1,"g":0,"s":2,"d":0}}', 'Feedback: Zähler nach Level 2 exakt (' + row + ')');
+              EV('menu()'); document.getElementById('fbBtn').click(); await new Promise(r => setTimeout(r, 30));
+              ok(clip && clip.includes('L2 Zu zweit: 2 Versuche, 1 Rewind, 1 Sieg'), 'Feedback: lesbarer Bericht in der Zwischenablage');
+              ok(clip.length < 1500 && !/http|@|\\d{4}-\\d\\d/.test(clip), 'Feedback: kompakt, ohne Links, Adressen oder Datum (' + clip.length + ' Zeichen)');
+              const real = document.execCommand; let used = ''; fail = true;
+              document.execCommand = c => { used = document.activeElement.value; return c === 'copy'; };
+              await EV('copyFeedback()'); document.execCommand = real;
+              ok(used === clip && !document.querySelector('body > textarea'), 'Feedback: Ersatzweg ohne Clipboard-Rechte');
+              EV('save.pt = {c1:{a:3.7,w:-4,boese:9}, "<img>":{a:1}, d2:5}; normalizeSave();');
+              ok(EV('JSON.stringify(save.pt)') === '{"c1":{"a":3,"r":0,"w":0,"g":0,"s":0,"d":0}}', 'Feedback: kaputter Spielstand wird bereinigt');
+              EV('save.pt = {}'); delete navigator.clipboard;
+              return out;
+            })()""",
+            await_promise=True,
+        )
+        extra.extend(fb)
+
         # v2.2 Regression: Slot-Mid-Spin-Close (0 Token-Verlust) & Memory-Mid-Mismatch-Close (kein Freeze)
         reg_v22 = cdp.eval_js(
             """(async () => {
@@ -607,21 +686,19 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
 
     errs = []
     for ok, msg in checks + extra:
-        print(f"{'OK    ' if ok else 'FEHLER'} {msg}", flush=True)
+        say(f"{'OK    ' if ok else 'FEHLER'} {msg}", flush=True)
         if not ok:
             errs.append(msg)
     return errs
 
 
-def main():
-    all_errors = check_static()
-    http_port = free_port()
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", http_port), functools.partial(QuietHandler, directory=ROOT))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{http_port}"
-
+def run_browser_job(base, name, fn):
+    """Startet einen eigenen Browser für einen Testteil und gibt (Zeilen, Fehler, Sekunden) zurück."""
+    _out.buf = []
+    t0 = time.time()
+    errors = []
     debug_port = free_port()
-    tmpdir = tempfile.mkdtemp(prefix="chrono-heist-v2-")
+    tmpdir = tempfile.mkdtemp(prefix="chrono-heist-")
     proc = subprocess.Popen(
         [
             find_chrome(), "--headless=new", f"--remote-debugging-port={debug_port}",
@@ -631,11 +708,10 @@ def main():
         ],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-
     cdp = None
     try:
         ws_url = None
-        for _ in range(40):
+        for _ in range(75):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json/list", timeout=2) as r:
                     tabs = json.loads(r.read().decode("utf-8"))
@@ -644,58 +720,23 @@ def main():
                         ws_url = page["webSocketDebuggerUrl"]
                         break
             except Exception:
-                time.sleep(0.2)
+                pass
+            time.sleep(0.2)
         if not ws_url:
             raise RuntimeError("Headless Chrome Debug-Port nicht erreichbar.")
-
         cdp = CDPClient(ws_url)
         cdp.call("Runtime.enable")
         cdp.call("Page.enable")
         cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 3, "mobile": True})
-
-        print("\n=== 2. Logik-, Gold-, Chrono- & Daily-Tests (/tests/test.html) ===", flush=True)
-        cdp.navigate(f"{base}/tests/test.html")
-        all_errors.extend(wait_for_done(cdp, "test.html", timeout=210))
-
-        print("\n=== 3. KI-Persona-, Regressions- & Daumen-Tests (/tests/personas.html) ===", flush=True)
-        cdp.navigate(f"{base}/tests/personas.html")
-        all_errors.extend(wait_for_done(cdp, "personas.html", timeout=150))
-
-        print("\n=== 4. Vollständige UI-Bot-Tests (/tests/ui.html, 22 Level) ===", flush=True)
-        cdp.navigate(f"{base}/tests/ui.html")
-        for _ in range(100):
-            if cdp.eval_js("typeof window.playLevel === 'function'"):
-                break
-            time.sleep(0.15)
-        else:
-            raise RuntimeError("window.playLevel in tests/ui.html nicht geladen")
-
-        lv_count = cdp.eval_js("LEVELS.length")
-        for idx in range(lv_count):
-            row = cdp.eval_js(f"window.playLevel({idx})", await_promise=True)
-            ok = row["mode"] == "result" and row["stars"] == 7 and row["gold"]
-            print(f"{'OK    ' if ok else 'FEHLER'} Level {row['level']}: mode={row['mode']}, Sterne={row['stars']}/7, Gold={row['gold']}, {row['title']}", flush=True)
-            if not ok:
-                all_errors.append(f"UI Level {row['level']}: {row}")
-
-        d_count = cdp.eval_js("DAILY_LEVELS.length")
-        for idx in range(d_count):
-            row = cdp.eval_js(f"window.playDaily({idx})", await_promise=True)
-            ok = row["mode"] == "result" and row["stars"] == 7 and row["gold"]
-            print(f"{'OK    ' if ok else 'FEHLER'} Daily {row['level']} („{row['name']}“): mode={row['mode']}, Sterne={row['stars']}/7, Gold={row['gold']}", flush=True)
-            if not ok:
-                all_errors.append(f"UI Daily {row['level']}: {row}")
-
-        all_errors.extend(run_viewport_audit(cdp, base, 390, 844, 3, capture_shots=True))
-        all_errors.extend(run_viewport_audit(cdp, base, 360, 640, 2, capture_shots=False))
-
-        if cdp.errors:
-            print("\n=== Browser Runtime-/Console-Fehler ===", flush=True)
-            for e in cdp.errors:
-                print(f"FEHLER {e}", flush=True)
-                all_errors.append(e)
-        else:
-            print("\nOK     0 JS-Exceptions und 0 Console-Errors über alle Seiten & Viewports", flush=True)
+        errors.extend(fn(cdp, base))
+        for e in cdp.errors:
+            say(f"FEHLER {e}")
+            errors.append(e)
+        if not cdp.errors:
+            say("OK     0 JS-Exceptions und 0 Console-Errors in diesem Teil")
+    except Exception as e:  # ein abgestürzter Teil muss den Gesamtlauf rot machen
+        say(f"FEHLER {name} abgebrochen: {e}")
+        errors.append(f"{name} abgebrochen: {e}")
     finally:
         if cdp:
             cdp.close()
@@ -704,17 +745,83 @@ def main():
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return _out.buf, errors, time.time() - t0
+
+
+def job_page(path, title, timeout):
+    def run(cdp, base):
+        say(f"\n=== {title} (/tests/{path}) ===")
+        cdp.navigate(f"{base}/tests/{path}")
+        return wait_for_done(cdp, path, timeout=timeout)
+    return run
+
+
+def job_ui(shard):
+    def run(cdp, base):
+        say(f"\n=== 4. UI-Bot-Tests (/tests/ui.html, Teil {shard + 1}/{UI_SHARDS}) ===")
+        # Einfache Pixeldichte genügt hier: geprüft wird das Spiel, nicht das Bild.
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True})
+        cdp.navigate(f"{base}/tests/ui.html")
+        for _ in range(100):
+            if cdp.eval_js("typeof window.playLevel === 'function'"):
+                break
+            time.sleep(0.15)
+        else:
+            raise RuntimeError("window.playLevel in tests/ui.html nicht geladen")
+        plays = [("Level", "playLevel", i) for i in range(cdp.eval_js("LEVELS.length"))]
+        plays += [("Daily", "playDaily", i) for i in range(cdp.eval_js("DAILY_LEVELS.length"))]
+        errs = []
+        for kind, fn, idx in plays[shard::UI_SHARDS]:
+            row = cdp.eval_js(f"window.{fn}({idx})", await_promise=True)
+            ok = row["mode"] == "result" and row["stars"] == 7 and row["gold"]
+            say(f"{'OK    ' if ok else 'FEHLER'} {kind} {row['level']} („{row['name']}“): mode={row['mode']}, Sterne={row['stars']}/7, Gold={row['gold']}, {row['title']}")
+            if not ok:
+                errs.append(f"UI {kind} {row['level']}: {row}")
+        return errs
+    return run
+
+
+def job_viewport(width, height, dpr, shots):
+    return lambda cdp, base: run_viewport_audit(cdp, base, width, height, dpr, capture_shots=shots)
+
+
+def main():
+    t0 = time.time()
+    all_errors = check_static() + check_www_build()
+    http_port = free_port()
+    httpd = QuietServer(("127.0.0.1", http_port), functools.partial(QuietHandler, directory=ROOT))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{http_port}"
+
+    jobs = [("test.html", job_page("test.html", "2. Logik-, Gold-, Chrono- & Daily-Tests", 210))]
+    jobs += [("Audit 390x844", job_viewport(390, 844, 3, True))]  # die längsten Teile zuerst
+    jobs += [(f"UI-Bot Teil {k + 1}", job_ui(k)) for k in range(UI_SHARDS)]
+    jobs += [
+        ("Audit 360x640", job_viewport(360, 640, 2, False)),
+        ("personas.html", job_page("personas.html", "3. KI-Persona-, Regressions- & Daumen-Tests", 150)),
+    ]
+    workers = int(os.environ.get("CHRONO_TEST_WORKERS") or max(1, min(8, os.cpu_count() or 2)))
+    say(f"\n{len(jobs)} Browser-Teile, bis zu {workers} gleichzeitig …")
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(run_browser_job, base, name, fn): name for name, fn in jobs}
+            for fut in concurrent.futures.as_completed(futures):
+                lines, errs, secs = fut.result()
+                say("\n".join(lines))
+                say(f"--- {futures[fut]}: {'FEHLER' if errs else 'grün'} in {secs:.0f} s")
+                all_errors.extend(errs)
+    finally:
         httpd.shutdown()
         httpd.server_close()
-        shutil.rmtree(tmpdir, ignore_errors=True)
 
-    print("\n===========================================", flush=True)
+    say("\n===========================================")
     if all_errors:
-        print(f"FEHLGESCHLAGEN: {len(all_errors)} Problem(e):", flush=True)
+        say(f"FEHLGESCHLAGEN: {len(all_errors)} Problem(e) nach {time.time() - t0:.0f} s:")
         for e in all_errors:
-            print(f"  - {e}", flush=True)
+            say(f"  - {e}")
         return 1
-    print("ALLE PRÜFUNGEN BESTANDEN (0 Fehler)", flush=True)
+    say(f"ALLE PRÜFUNGEN BESTANDEN (0 Fehler, {time.time() - t0:.0f} s)")
     return 0
 
 

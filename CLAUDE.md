@@ -6,11 +6,13 @@ Dieses Dokument fasst die Architektur, Pflicht-Tests und harten Invarianten zusa
 - `index.html` — Gesamtes Spiel als Single-File-Web-App (offline-first, 0 externe CDNs/Bibliotheken):
   - `<script id="sim">`: Pure deterministische 60-Hz-Logik (`Sim`, `LEVELS[0..14]`, `DAILY_LEVELS[0..6]`, `Bot`, `findPath`, `runPlan`).
   - Zweiter `<script>`-Block: Canvas-Renderer, Web-Audio-Synth, Stick/D-Pad-Steuerung, Start-Anleitung (`#tutModal`), Tages-Tresor (`#vaultModal`: Slot, 3×2-Memory, 3 Quests, 4 Taktik-Gadgets), Tresor-Editor (Codec v1/v2), Bestzeit-Geist, 8 Trophäen, Live-Replay-Links (`#r=…` / `#watchBar`).
-- `sw.js` — Offline-Service-Worker (`CACHE = 'chrono-heist-v6'`).
+- `sw.js` — Offline-Service-Worker (`CACHE = 'chrono-heist-v7'`).
 - `manifest.webmanifest` & `icons/` — PWA-Manifest (getrennte `any` & `maskable` Icons) + SVG/PNG-Icons.
 - `scripts/sync_www.py` — Kopiert ausschließlich Produktions-Assets (`index.html`, `sw.js`, `manifest.webmanifest`, `icons/`) nach `www/` (in `.gitignore`).
 - `capacitor.config.json` — `"webDir": "www"` (niemals auf `"."` zurücksetzen!).
 - `tests/` — `test.html` (Logik & Beweiser), `personas.html` (KI-Personas & Regressionen), `ui.html` (UI-Bot für alle 22 Level), `run_all.py` (vollautomatischer Headless-Chrome-E2E-Runner).
+- `.github/workflows/deploy.yml` — Baut `www/` per `sync_www.py` und veröffentlicht es auf GitHub Pages (Push auf `main`/`master`).
+- `README.md` — Start, Test, Live-Schaltung, Capacitor.
 - `GDD-v2.md` — Aktuelles Game-Design-Dokument (Stand v2.2).
 
 ## Pflicht-Test-Gate
@@ -41,6 +43,9 @@ python -m http.server 8123 --bind 127.0.0.1
 - `resize()` reserviert `thumbZone` auch auf Desktop/Tablet (`W > 520`), sobald `save.ctrl === 'dpad'`.
 - `body.dpad-on #toast` verschiebt Toasts über das Steuerkreuz.
 - `draw()` trennt Teleporter-Sprünge (`> T * 1.5`) sowohl in `tracePts` als auch in der Klon-Vorschau (`drawSeg`).
+
+- **Playtest-Zähler (`save.pt`):** nur anonyme Zähler pro Level über `ptBump()`; der Bericht verlässt das Gerät ausschließlich über „Feedback kopieren“. Kein `fetch`, keine IDs, keine Zeitstempel.
+- `tests/run_all.py` startet seine Teile parallel in eigenen Browsern (`CHRONO_TEST_WORKERS=1` = nacheinander). Während des Laufs keine Dateien ändern.
 
 ## Empfohlene nächste Schritte
 1. **Echte Spielertests zuerst:** Live deployen (z. B. GitHub Pages / Netlify) und 5–10 fremde Handy-Nutzer ohne Erklärung spielen lassen (vergleichen mit `Loop Heist` & `5 Seconds Ago`).

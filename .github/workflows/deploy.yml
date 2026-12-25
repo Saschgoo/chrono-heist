@@ -1,0 +1,48 @@
+# Baut www/ aus den Produktions-Assets und veröffentlicht es als HTTPS-PWA auf GitHub Pages.
+# Einmalig nötig: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Quellcode holen
+        uses: actions/checkout@v7
+      - name: Python einrichten
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: www/ bauen
+        run: python scripts/sync_www.py
+      - name: Pages vorbereiten
+        uses: actions/configure-pages@v6
+      - name: www/ hochladen
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: www
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v5
