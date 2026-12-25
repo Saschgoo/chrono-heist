@@ -3,7 +3,7 @@
 <style>body{font:15px/1.5 Consolas,monospace;background:#0D1117;color:#EEF3FA;padding:20px}.ok{color:#6BE58F}.bad{color:#FF2E63}</style></head>
 <body><h1>Chrono Heist v2.0: Level-Tests</h1><pre id="o"></pre>
 <script type="module">
-/* Prüft exakt den Logik-Block aus ../index.html (15 Kampagnen- + 7 exklusive Tages-Coups = 22 Level):
+/* Prüft exakt den Logik-Block aus ../index.html (18 Kampagnen- + 7 exklusive Tages-Coups = 25 Level; Nummern hier = fester Index + 1):
    1. Jedes Level ist mit Par-Klonen und kompletter Beute (3 Sterne) innerhalb sim.limit lösbar.
    2. Gleiche Eingaben ergeben Tick für Tick den gleichen Zustand (kein Drift).
    3. Mit einem Klon weniger als Par geht es nicht (inkl. Zeit-Zellen +, Teleporter 1↔2 & Dominanz-Map für hold).
@@ -107,6 +107,9 @@ const noBait=()=>{const L=LEVELS[8],m=[...L.map];m[1]='#P..D..=....#';return{...
   const rp=runPlan(L13no,L13no.sol),sp=soloPossible(L13no),dp=await duoPossible(L13no);
   log(!!rp.fail&&sp<0&&dp<0,'Level 13 „Zeitgewinn“: ohne Zeit-Zellen (+) unmöglich (Plan='+rp.fail+', solo='+sp+', duo='+dp+')');
 }
+
+/* Index 17 „Kurzschluss“: Zu Fuß darf es nie reichen, nur der Teleporter ist schnell genug. */
+{const F={...LEVELS[17],map:LEVELS[17].map.map(r=>r.replace(/[12]/g,'.')),ready:false};const v=soloPossible(prepare(F));log(v<0,'„Kurzschluss“: ohne Teleporter und ohne Klon '+(v<0?'unmöglich':'möglich in '+(v/60).toFixed(2)+' s'));}
 
 const ALL=[...LEVELS.map((L,i)=>['Level '+(i+1),L]),...DAILY_LEVELS.map((L,i)=>['Daily '+(i+1),L])];
 for(const [tag,L] of ALL){

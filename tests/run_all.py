@@ -67,6 +67,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 class QuietServer(http.server.ThreadingHTTPServer):
+    request_queue_size = 128  # Standard 5 ist zu knapp, wenn viele Browser gleichzeitig laden
+
     def handle_error(self, request, client_address):
         # Schließt der Browser eine Verbindung mitten im Laden, ist das kein Testfehler.
         if not isinstance(sys.exc_info()[1], ConnectionError):
@@ -260,9 +262,11 @@ def check_static():
         ("Feedback-Funktion vorhanden & sendet nichts", all(k in html for k in ('id="fbBtn"', 'id="pFb"', "buildFeedbackReport")) and not any(k in html for k in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket"))),
         ("Sim-Block pur (kein DOM, Zufall, Uhr, Module)", not any(k in sim_src for k in ("document.", "window.", "Math.random", "Date.", "new Date", "performance.", "import ", "export "))),
         ("Testbilder bleiben außerhalb des Repos", "tests/shots/" in texts[".gitignore"]),
+        ("v2.3 Einstieg, Serie & Inszenierung", all(k in html for k in ('id="startBtn"', 'id="coach"', 'id="heatBtn"', 'id="giftBtn"', "updateHeat", "cloneWave", "starPop"))),
+        ("Bewegungsreduktion schaltet neue CSS-Animationen ab", "#coach.pop,#result .card,#goals .on svg,#goldBadge.on,.btn.hot{animation:none}" in html),
         ("Keine Google-Fonts-Referenz", "fonts.googleapis.com" not in html),
         ("viewport-fit=cover vorhanden", "viewport-fit=cover" in html),
-        ("sw.js registriert & v7 Cache", "sw.js" in html and "chrono-heist-v7" in sw),
+        ("sw.js registriert & v8 Cache", "sw.js" in html and "chrono-heist-v8" in sw),
         ("Capacitor Haptics/Preferences Bridge", "Preferences" in html and "Haptics" in html),
         ("Capacitor webDir == 'www'", cap.get("webDir") == "www"),
         ("manifest ohne kombiniertes 'any maskable'", all(ic.get("purpose") != "any maskable" for ic in man.get("icons", []))),
@@ -277,7 +281,7 @@ def check_static():
         ("v2.1 Tages-Tresor (Slot/Memory/Quests/Gadgets)", "id=\"vaultModal\"" in html and "id=\"reel0\"" in html and "id=\"memGrid\"" in html and "id=\"gadgetBar\"" in html and "const GADGETS=[" in html and "ensureVaultToday" in html),
         ("v2.2 Live-Replay-Codec & #watchBar", "encodeReplayCode" in html and "decodeReplayCode" in html and "id=\"watchBar\"" in html and "flushSlotPrize" in html and "resolveMemMismatch" in html),
         ("CLAUDE.md, .gitignore & scripts/sync_www.py vorhanden", all(os.path.isfile(os.path.join(ROOT, p)) for p in ("CLAUDE.md", ".gitignore", os.path.join("scripts", "sync_www.py")))),
-        ("Gold-Bestzeiten >= 22", html.count("gold:") >= 22),
+        ("Gold-Bestzeiten >= 25", html.count("gold:") >= 25),
         ("Kein unsicheres eval( in index.html", "eval(" not in html),
     ]
     for label, ok in checks:
@@ -337,10 +341,11 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
     say(f"\n=== 5. E2E-, Editor- & Ergonomie-Audit (/index.html, {label}) ===", flush=True)
     cdp.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": dpr, "mobile": True})
     cdp.navigate(f"{base}/index.html")
-    cdp.eval_js("localStorage.removeItem('chrono-heist-1');")
+    # Spielstand nach dem Einstieg: Der Erstspieler-Blick hat mit job_flow einen eigenen Teil.
+    cdp.eval_js("""localStorage.setItem('chrono-heist-1', JSON.stringify({stars:{0:7,1:3},best:{0:300},pt:{c0:{a:1,w:1,s:1}},heat:{n:2,best:2}}));""")
     cdp.navigate(f"{base}/index.html")
     for _ in range(50):
-        if cdp.eval_js("document.querySelectorAll('#lv button[data-i]').length === 15"):
+        if cdp.eval_js("document.querySelectorAll('#lv button[data-i]').length === 18"):
             break
         time.sleep(0.1)
 
@@ -356,8 +361,8 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
           const W = {width}, H = {height};
 
           ok(document.querySelectorAll('#lv .ch').length === 5, '[{label}] 5 Kapitel-Blöcke sichtbar');
-          ok(document.querySelectorAll('#lv button[data-i]').length === 15, '[{label}] 15 Level-Buttons');
-          ok(document.getElementById('progPill').textContent.includes('/45 ★'), '[{label}] Fortschritts-Pill zeigt X/45 ★');
+          ok(document.querySelectorAll('#lv button[data-i]').length === 18, '[{label}] 18 Level-Buttons');
+          ok(document.getElementById('progPill').textContent.includes('5/54 ★'), '[{label}] Fortschritts-Pill zeigt 5/54 ★');
           ok(document.documentElement.scrollWidth <= W + 1, '[{label}] Kein horizontaler Überlauf im Menü');
           const menuIn = document.querySelector('#menu .in').getBoundingClientRect();
           ok(menuIn.top >= -1 && menuIn.bottom <= H + 1, '[{label}] Menü passt komplett in Viewport (' + Math.round(menuIn.top) + '..' + Math.round(menuIn.bottom) + ')');
@@ -402,19 +407,30 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
           ok(document.querySelectorAll('#edPal button[data-tool]').length === 17, '[{label}] Editor-Palette zeigt alle 17 Werkzeuge');
           document.getElementById('tabLoad').click(); document.getElementById('importCancel').click(); await sleep(40);
 
-          // Erststart-Anleitung beim Klick auf Level 1 (bei frischem Save)
-          document.getElementById('lv').querySelector('button[data-i="0"]').click(); await sleep(80);
+          // Anleitung gibt es nur noch auf Wunsch über „?“
+          document.getElementById('helpBtn').click(); await sleep(80);
           const tutOpen = !document.getElementById('tutModal').hidden;
           const tutCard = document.querySelector('#tutModal .card').getBoundingClientRect();
-          ok(tutOpen && tutCard.top >= -1 && tutCard.bottom <= H + 1, '[{label}] Erststart-Anleitung öffnet & passt in Viewport (' + Math.round(tutCard.top) + '..' + Math.round(tutCard.bottom) + ')');
+          ok(tutOpen && tutCard.top >= -1 && tutCard.bottom <= H + 1, '[{label}] Anleitung öffnet über „?“ & passt in Viewport (' + Math.round(tutCard.top) + '..' + Math.round(tutCard.bottom) + ')');
           document.getElementById('tutGo').click(); await sleep(90);
-          ok(document.getElementById('tutModal').hidden && document.getElementById('menu').hidden, '[{label}] Anleitung „Los gehts!“ startet Level 1');
+          ok(document.getElementById('tutModal').hidden && !document.getElementById('menu').hidden, '[{label}] Anleitung schließt zurück ins Menü');
+          const cut = [...document.querySelectorAll('#lv button > span:first-child')].filter(s => s.scrollWidth > s.parentElement.clientWidth - 14 || s.getBoundingClientRect().right > s.parentElement.getBoundingClientRect().right).map(s => s.textContent);
+          ok(!cut.length, '[{label}] Kein Levelname abgeschnitten ' + cut.join(', '));
+          const small = ['dailyBtn', 'vaultBtn'].filter(id => document.querySelector('#' + id + ' b').scrollWidth > document.querySelector('#' + id + ' b').clientWidth);
+          ok(!small.length, '[{label}] Tages-Coup- & Tresor-Titel vollständig ' + small.join(', '));
+          const hb = document.getElementById('heatBtn').getBoundingClientRect();
+          ok(hb.width >= 44 && hb.height >= 44 && document.getElementById('heatPill').textContent === '🔥 2', '[{label}] Serien-Flamme sichtbar & >= 44px');
+          document.getElementById('lv').querySelector('button[data-i="1"]').click(); await sleep(90);
+          ok(document.getElementById('menu').hidden && document.getElementById('tutModal').hidden && !document.getElementById('stage').dataset.scale.startsWith('0.0'), '[{label}] Level startet direkt ohne Textfenster');
 
           const stEl = document.getElementById('stage'), stR = stEl.getBoundingClientRect();
           const mb = Number(stEl.dataset.mapBottom || 0), sc = Number(stEl.dataset.scale || 1);
           ok(stR.height - mb >= {thumb_min} - 1, '[{label}] Daumen-Freiraum >= {thumb_min}px (' + Math.round(stR.height - mb) + 'px)');
           ok(40 * sc >= 20, '[{label}] Kachelgröße >= 20px (' + (40 * sc).toFixed(1) + 'px)');
-          window.dispatchEvent(new KeyboardEvent('keydown', {{code: 'ArrowUp'}})); await sleep(100); window.dispatchEvent(new KeyboardEvent('keyup', {{code: 'ArrowUp'}}));
+          const t0 = document.getElementById('time').textContent; // Taste halten, bis die Uhr wirklich läuft (nicht auf eine feste Zeit wetten)
+          window.dispatchEvent(new KeyboardEvent('keydown', {{code: 'ArrowUp'}}));
+          for (let k = 0; k < 200 && document.getElementById('time').textContent === t0; k++) await sleep(25);
+          window.dispatchEvent(new KeyboardEvent('keyup', {{code: 'ArrowUp'}}));
 
           // Pause -> Steuerung auf Steuerkreuz wechseln -> D-Pad prüfen -> zurück auf Stick
           document.getElementById('bMenu').click(); await sleep(60);
@@ -444,10 +460,10 @@ def run_viewport_audit(cdp, base, width, height, dpr, capture_shots=False):
             time.sleep(0.15)
 
         # Screenshot: Erststart-Anleitung
-        cdp.eval_js("EV('menu(); openTutModal(null);')", await_promise=True)
+        cdp.eval_js("EV('menu(); openTutModal();')", await_promise=True)
         time.sleep(0.12)
         cdp.screenshot("tutorial_v21.png")
-        cdp.eval_js("EV('closeTutModal(false);')")
+        cdp.eval_js("EV('closeTutModal();')")
 
         # Slot-Automat testen & Screenshot vault_slot_v21.png
         slot_res = cdp.eval_js(
@@ -737,6 +753,9 @@ def run_browser_job(base, name, fn):
     except Exception as e:  # ein abgestürzter Teil muss den Gesamtlauf rot machen
         say(f"FEHLER {name} abgebrochen: {e}")
         errors.append(f"{name} abgebrochen: {e}")
+        for e2 in cdp.errors if cdp else []:
+            say(f"FEHLER {e2}")
+            errors.append(e2)
     finally:
         if cdp:
             cdp.close()
@@ -757,18 +776,26 @@ def job_page(path, title, timeout):
     return run
 
 
+def load_ui_bot(cdp, base):
+    """Lädt tests/ui.html. Hängt das Laden, wird es einmal sichtbar wiederholt; danach ist es ein Fehler."""
+    state = ""
+    for attempt in (1, 2):
+        cdp.navigate(f"{base}/tests/ui.html")
+        for _ in range(100):
+            if cdp.eval_js("typeof window.playLevel === 'function'"):
+                return
+            time.sleep(0.1)
+        state = cdp.eval_js("location.href + ' · ' + document.readyState + ' · ' + document.body.innerText.slice(0, 120)")
+        say(f"HINWEIS tests/ui.html hängt beim Laden (Versuch {attempt}): {state}")
+    raise RuntimeError(f"window.playLevel in tests/ui.html nicht geladen: {state}")
+
+
 def job_ui(shard):
     def run(cdp, base):
         say(f"\n=== 4. UI-Bot-Tests (/tests/ui.html, Teil {shard + 1}/{UI_SHARDS}) ===")
         # Einfache Pixeldichte genügt hier: geprüft wird das Spiel, nicht das Bild.
         cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True})
-        cdp.navigate(f"{base}/tests/ui.html")
-        for _ in range(100):
-            if cdp.eval_js("typeof window.playLevel === 'function'"):
-                break
-            time.sleep(0.15)
-        else:
-            raise RuntimeError("window.playLevel in tests/ui.html nicht geladen")
+        load_ui_bot(cdp, base)
         plays = [("Level", "playLevel", i) for i in range(cdp.eval_js("LEVELS.length"))]
         plays += [("Daily", "playDaily", i) for i in range(cdp.eval_js("DAILY_LEVELS.length"))]
         errs = []
@@ -778,6 +805,137 @@ def job_ui(shard):
             say(f"{'OK    ' if ok else 'FEHLER'} {kind} {row['level']} („{row['name']}“): mode={row['mode']}, Sterne={row['stars']}/7, Gold={row['gold']}, {row['title']}")
             if not ok:
                 errs.append(f"UI {kind} {row['level']}: {row}")
+        return errs
+    return run
+
+
+def job_flow(width, height):
+    """Erstspieler-Weg, Sieges-Inszenierung, Heist-Serie, schneller Neustart und reduzierte Bewegung."""
+    label = f"{width}x{height}"
+
+    def run(cdp, base):
+        say(f"\n=== 6. Einstieg, Game-Feel & Heist-Serie ({label}) ===")
+        cdp.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": True})
+        load_ui_bot(cdp, base)
+        helpers = """
+          const out = [], ok = (c, m) => out.push([!!c, m]), $id = i => document.getElementById(i), H = innerHeight, WW = innerWidth;
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          const until = async f => { const t0 = performance.now(); while (!EV(f)) { if (performance.now() - t0 > 20000) throw new Error('Zeit um: ' + f); await sleep(8); } };
+          const vis = i => { const e = $id(i); return !!e && e.getClientRects().length > 0; };
+          const fits = i => { const r = $id(i).getBoundingClientRect(); return r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= WW + 1 && r.bottom <= H + 1; };
+        """
+        rows = cdp.eval_js("(async () => {" + helpers + r"""
+          ok(['startBtn', 'helpBtn'].every(vis) && !['lv', 'dailyBtn', 'vaultBtn', 'achBtn', 'importBtn', 'fbBtn', 'heatBtn'].some(vis), 'Erstspieler-Menü: nur Startknopf und Hilfe');
+          ok(fits('startBtn') && $id('startBtn').getBoundingClientRect().height >= 56, 'Startknopf groß und im Bild');
+          $id('startBtn').click(); await sleep(60);
+          ok(EV('mode==="ready"&&li===0') && !vis('tutModal'), 'Ein Tipp, und Level 1 läuft ohne Textfenster');
+          const clear = () => { const c = $id('coach').getBoundingClientRect(), s = $id('stage').getBoundingClientRect(), y = s.top + EV('OY+(L.portal.y-17)*S'); return c.bottom <= y + 1 && c.left >= 0 && c.right <= WW; };
+          ok(vis('coach') && /Diamanten/.test($id('coach').textContent) && clear(), 'Level 1: Hinweis sichtbar, Portal bleibt frei');
+          ok(!vis('rew') && !vis('bUndo') && fits('bRetry'), 'Level 1: nur „Nochmal“ in der Fußleiste');
+          let p = playLevel(0); await until('sim.holder===0'); await sleep(20);
+          ok(/Portal/.test($id('coach').textContent), 'Level 1: Hinweis wechselt nach dem Diamanten');
+          ok(EV('punch.k>0&&motes.length>0&&glowG>0'), 'Diamant-Fang: Kamerastoß, Funkenspur und Glanz');
+          await until('mode==="won"'); ok(!vis('coach') && EV('wonT<26'), 'Portal-Zeitlupe läuft an');
+          await p;
+          ok(!vis('rShareRow') && !vis('rNews') && !vis('giftBtn') && !$id('achToast').classList.contains('on'), 'Erster Sieg: nur Sterne und Weiter');
+          const ds = [...document.querySelectorAll('#goals div')].map(d => parseFloat(d.style.getPropertyValue('--d'))), gd = parseFloat($id('goldBadge').style.getPropertyValue('--d'));
+          ok(ds[0] < ds[1] && ds[1] < ds[2] && ds[2] < gd && gd < 1.2, 'Sterne nacheinander, Blitz-Coup zuletzt (' + [...ds, gd].join(' / ') + ' s)');
+          EV('menu()'); ok(vis('startBtn') && /Klon/.test($id('startBtn').textContent) && vis('fbBtn'), 'Menü nach Level 1: führt zum ersten Klon, Feedback erreichbar');
+          p = playLevel(1); await until('mode==="ready"&&!clones.length&&li===1'); await sleep(20);
+          ok(/Schalter/.test($id('coach').textContent) && clear(), 'Level 2: Hinweis auf den Schalter, Portal frei');
+          await until('sim.press[0]&&!clones.length'); await sleep(20); ok(/Rewind/.test($id('coach').textContent), 'Level 2: Hinweis auf Rewind');
+          await until('mode==="ready"&&clones.length===1'); ok(EV('!!spawn&&ringFx.length>=3') && /Das bist du/.test($id('coach').textContent), 'Klon löst sich sichtbar aus dir');
+          await p; await sleep(60);
+          ok(vis('giftBtn') && fits('giftBtn') && fits('rNext') && fits('rAgain'), 'Nach dem ersten Klon: Tresor-Geschenk auf der Ergebniskarte');
+          $id('giftBtn').click(); await sleep(40); ok(vis('vaultModal') && EV('save.vault.tokens>=1'), 'Geschenk öffnet den Slot mit Gratis-Token');
+          $id('vaultClose').click(); EV('menu()'); await sleep(40);
+          ok(['lv', 'dailyBtn', 'vaultBtn', 'achBtn', 'importBtn', 'fbBtn', 'heatBtn'].every(vis) && !vis('startBtn'), 'Danach ist das volle Menü frei');
+          ok($id('achToast').classList.contains('on') && /TROPHÄEN/.test($id('achToast').textContent), 'Trophäen kommen gebündelt im Menü');
+          EV('load(2)'); ok(!$id('achToast').classList.contains('on'), 'Trophäen-Meldung verdeckt nie ein laufendes Level');
+          ok(EV('ORDER.length===LEVELS.length&&new Set(ORDER).size===LEVELS.length&&ORDER.every((i,k)=>lvNo(i)===k+1)'), 'Spielreihenfolge enthält jedes Level genau einmal');
+          EV('menu()'); const nums = [...document.querySelectorAll('#lv button[data-i] > span:first-child')].map(e => parseInt(e.textContent));
+          ok(nums.every((n, k) => n === k + 1), 'Menü zählt lückenlos 1 bis ' + nums.length);
+          const chain = []; let i = 0; while (i !== undefined && chain.length < 40) { chain.push(i); i = EV('nextLv(' + i + ')'); }
+          ok(chain.length === EV('LEVELS.length') && chain.indexOf(15) === chain.indexOf(5) - 1 && chain.indexOf(16) === chain.indexOf(8) - 1 && chain.indexOf(17) === chain.indexOf(13) - 1, '„Weiter“ führt durch alle Level, Flow-Level sitzen vor Übergabe, Coup und Quanten-Sprung');
+          return out; })()""", await_promise=True)
+        rows += cdp.eval_js("(async () => {" + helpers + r"""
+          EV('window.fin=async(i,o={})=>{load(i);sim.got=sim.got.map((_,k)=>o.loot!==false);runUsedGadget=!!o.gadget;clones=Array.from({length:o.cl===undefined?L.par:o.cl},()=>({p:sim.rec,bait:false}));sim.tick=o.t||100;win();};window.resetHeat=()=>{save.heat={n:0,best:0,day:"",done:[],risk:""};save.best={};save.daily.done={};save.vault.tokens=0;for(const q of save.vault.quests)q.claimed=true;}');
+          const heat = () => EV('JSON.stringify([save.heat.n,save.heat.risk,save.vault.tokens])');
+          EV('resetHeat()'); for (const k of [0, 1, 2]) await EV('fin(' + k + ')');
+          ok(heat() === '[3,"",1]', 'Serie: 3 saubere Siege geben 1 Token ' + heat());
+          await EV('fin(2)'); ok(heat() === '[3,"",1]', 'Serie: Wiederholung am selben Tag zählt nicht doppelt');
+          await EV('fin(2,{loot:false})'); ok(heat() === '[3,"",1]', 'Serie: Üben in schon gezählten Leveln schadet nicht');
+          EV('load(3);sim.over="laser";mode="hit";hold=1;'); await until('mode==="ready"'); ok(heat() === '[3,"",1]', 'Serie: Scheitern kostet nichts');
+          await EV('fin(3,{loot:false})'); ok(heat() === '[3,"c3",1]', 'Serie: unsauberer Sieg lässt sie wackeln');
+          await until('mode==="result"'); ok($id('rAgain').textContent === 'Serie retten' && $id('rAgain').classList.contains('hot') && vis('rNews'), 'Serie: „Serie retten“ wird angeboten');
+          await EV('fin(3)'); ok(heat() === '[4,"",1]', 'Serie: sauber nachgespielt ist sie gerettet');
+          await EV('fin(4,{gadget:true})'); ok(heat() === '[4,"c4",1]', 'Serie: Gadget-Sieg zählt nicht als sauber');
+          await EV('fin(5,{loot:false})'); ok(heat() === '[0,"",1]', 'Serie: zweiter unsauberer Sieg woanders beendet sie');
+          EV('save.heat={n:9,best:9,day:todayKey(),done:[],risk:""}'); await EV('fin(6)'); ok(heat() === '[10,"",3]', 'Serie: 10er-Marke gibt 2 Token');
+          EV('customLevel={...LEVELS[0],ready:false};loadLevel(customLevel,"custom",-1);sim.got=[true];win()'); ok(heat() === '[10,"",3]', 'Serie: eigene Tresore zählen nicht');
+          EV('save.heat={n:-3,best:"x",done:[1,"c1"],risk:7};normalizeSave()'); ok(EV('JSON.stringify(save.heat)') === '{"n":0,"best":0,"done":["c1"],"risk":"","day":""}', 'Serie: kaputter Spielstand wird bereinigt');
+
+          EV('resetHeat()'); await EV('fin(2,{t:Math.round(LEVELS[2].gold*60)+11})'); await until('mode==="result"'); await sleep(320);
+          ok($id('goldBadge').textContent === 'Nur 0,19 s zu Gold. Jetzt knacken!' && $id('rAgain').textContent === 'Gold holen' && $id('rAgain').classList.contains('hot'), 'Knapp an Gold vorbei: „' + $id('goldBadge').textContent + '“');
+          const card = document.querySelector('#result .card').getBoundingClientRect(); EV('toast("Probe")'); await sleep(250); const tr = $id('toast').getBoundingClientRect();
+          ok(card.top >= 0 && ['rShare', 'rReplay', 'rAgain', 'rNext'].every(fits), 'Ergebniskarte vollständig im Bild, Knöpfe >= 44px');
+          ok(tr.bottom <= card.top + 1 || tr.bottom < $id('rShare').getBoundingClientRect().top, 'Meldungen verdecken keine Ergebnis-Knöpfe');
+          ok(['goldBadge', 'rNews'].every(i => $id(i).getBoundingClientRect().height <= 46), 'Blitz-Coup- und Serien-Zeile bleiben einzeilig');
+          await EV('fin(2,{t:Math.round(LEVELS[2].gold*60)+90})'); await until('mode==="result"'); ok(!$id('rAgain').classList.contains('hot') && $id('rAgain').textContent === 'Nochmal', 'Weit daneben: kein falscher Alarm');
+          await EV('fin(2,{gadget:true,t:Math.round(LEVELS[2].gold*60)+5})'); await until('mode==="result"'); ok($id('goldBadge').className === 'gadget', 'Gadget-Sieg bekommt keinen Gold-Ansporn');
+          await EV('fin(2)'); await until('mode==="result"'); ok(/Neue Bestzeit, 6,72 s schneller/.test($id('rText').textContent), 'Neue Bestzeit nennt den Vorsprung („' + $id('rText').textContent + '“)');
+          dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' })); ok(EV('mode==="ready"&&li===2'), 'Taste R startet vom Ergebnis sofort neu');
+
+          EV('load(5);sim.holder=0;sim.pl.x=140;sim.pl.y=60;sim.over="timeout";showCaught(true)'); ok($id('cTitle').textContent === 'So knapp!' && /0,5 s bis zum Portal/.test($id('cText').textContent), 'Zeit um mit Diamant: zeigt, wie wenig gefehlt hat');
+          EV('load(5);sim.over="timeout";showCaught(true)'); ok($id('cTitle').textContent === 'Zeit um!', 'Zeit um ohne Diamant: normale Meldung');
+
+          const run = async (n) => { EV('load(1);input=()=>[1,0]'); await until('mode==="run"&&hist.length>' + n); EV('input=()=>[0,0]'); };
+          const steps = async () => EV('(()=>{let c=0;while(mode==="rewind"||mode==="hit"){tick();c++;if(c>200)break;}return c;})()');
+          await run(60); EV('pressRetry()'); const r1 = await steps(); ok(r1 <= 16 && EV('mode==="ready"&&!clones.length'), 'Neustart in ' + r1 + ' Ticks (vorher 44)');
+          await run(60); EV('sim.over="laser";mode="hit";hold=12'); const r2 = await steps(); ok(r2 <= 28 && EV('mode==="ready"'), 'Nach Lasertreffer wieder spielbereit in ' + r2 + ' Ticks (vorher 70)');
+          await run(60); EV('pressRewind()'); const r3 = await steps(); ok(r3 <= 31 && EV('clones.length===1'), 'Rewind mit Klon in ' + r3 + ' Ticks (vorher 44)');
+          EV('load(1);input=()=>[1,0]'); await until('mode==="run"&&hist.length>60'); EV('input=()=>[0,0];pressRewind()'); dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' })); const r4 = await steps(); dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp' }));
+          ok(r4 <= 2 && EV('clones.length===1'), 'Neue Eingabe überspringt das Zurückspulen (' + r4 + ' Tick)');
+          return out; })()""", await_promise=True)
+        rows += cdp.eval_js("(async () => {" + helpers + r"""
+          let small = where => { const bad = [...document.querySelectorAll('button')].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').map(b => {
+              const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'), g = b.classList.contains('gchip') ? [4, 10] : [0, 0];
+              return [b.id || b.className || b.textContent, r.width + g[0], r.height + g[1], r.left, r.right]; }).filter(([, w, h, l, r]) => w < 43.9 || h < 43.9 || l < -1 || r > WW + 1);
+            ok(!bad.length, 'Alle Tasten >= 44px und im Bild: ' + where + (bad.length ? ' ' + JSON.stringify(bad.slice(0, 4)) : '')); };
+          const checkBtn = small, holder = 'button,.ach-item,.card';
+          const text = where => { const bad = []; for (const e of document.querySelectorAll('button,button *,.card *')) {
+              if (!e.getClientRects().length || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+              const box = e.closest(holder).getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect();
+              if (r.right > box.right + 1 || r.left < box.left - 1 || r.right > WW + 1 || (getComputedStyle(e).overflowX === 'hidden' && (r.right > e.getBoundingClientRect().right + 1 || r.bottom > e.getBoundingClientRect().bottom + 1))) bad.push(e.textContent.trim().slice(0, 30)); }
+            ok(!bad.length, 'Kein Text abgeschnitten: ' + where + (bad.length ? ' ' + JSON.stringify(bad.slice(0, 4)) : '')); };
+          small = where => { checkBtn(where); text(where); };
+          EV('save.stars={0:7,1:7};save.heat={n:3,best:3,day:"",done:[],risk:""};save.pt={c0:{a:1,r:0,w:1,g:0,s:1,d:0}};menu()'); small('Menü');
+          EV('openAchModal()'); small('Trophäen'); EV('$("achModal").hidden=true;openTutModal()'); small('Anleitung'); EV('closeTutModal()');
+          for (const t of ['slot', 'mem', 'quest']) { EV('openVaultModal("' + t + '")'); small('Tresor ' + t); }
+          $id('vaultClose').click(); $id('importBtn').click(); small('Code laden'); $id('tabBuild').click(); await sleep(30); small('Editor'); $id('importModal').hidden = true;
+          EV('save.inv={time:1,shield:2,trace:1,slow:1};load(1)'); small('Spielfeld mit Gadgets');
+          const covered = []; for (let i = 0; i < EV('LEVELS.length'); i++) for (const cl of [0, 1]) { EV('load(' + i + ');clones=' + (cl ? '[{p:sim.rec,bait:false}]' : '[]') + ';begin()');
+            const g = $id('gadgetBar').getBoundingClientRect(), s = $id('stage').getBoundingClientRect();
+            if (!vis('gadgetBar') || g.bottom > s.top + EV('OY+T*S') + 1 || EV('OY+L.h*T*S>H+1')) covered.push(i + (cl ? 'k' : '')); }
+          ok(!covered.length, 'Gadget-Leiste verdeckt in keinem Level Portal oder Beute' + (covered.length ? ': ' + covered.join(', ') : ''));
+          EV('save.ctrl="dpad";load(1);clones=[{p:sim.rec,bait:false}];begin()'); small('Spielfeld mit Steuerkreuz und Klon'); EV('save.ctrl="stick";save.inv={time:0,shield:0,trace:0,slow:0};load(1);openPause()'); small('Pause'); EV('closePause()');
+          EV('load(5);sim.over="timeout";showCaught(true)'); small('Zeit um'); await EV('fin(3)'); await until('mode==="result"'); await sleep(1500); small('Ergebnis'); // erst nach dem Blitz-Coup-Knall messen
+          return out; })()""", await_promise=True)
+        cdp.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+        load_ui_bot(cdp, base)
+        rows += cdp.eval_js("(async () => {" + helpers + r"""
+          ok(EV('calm') === true, 'Reduzierte Bewegung wird erkannt');
+          const p = playLevel(1); let moved = false; const t0 = performance.now();
+          while (EV('mode') !== 'result' && performance.now() - t0 < 20000) { if (EV('punch.k>0||motes.length>0||!!spawn')) moved = true; await sleep(8); }
+          await p; ok(!moved, 'Reduzierte Bewegung: kein Kamerastoß, keine Funkenspur, kein Klon-Versatz');
+          const an = ['#result .card', '#goals .on svg', '#goldBadge'].map(q => getComputedStyle(document.querySelector(q)).animationName);
+          ok(an.every(a => a === 'none'), 'Reduzierte Bewegung: Ergebniskarte steht sofort (' + an.join(', ') + ')');
+          return out; })()""", await_promise=True)
+        errs = []
+        for good, msg in rows:
+            say(f"{'OK    ' if good else 'FEHLER'} [{label}] {msg}")
+            if not good:
+                errs.append(f"[{label}] {msg}")
         return errs
     return run
 
@@ -798,9 +956,17 @@ def main():
     jobs += [("Audit 390x844", job_viewport(390, 844, 3, True))]  # die längsten Teile zuerst
     jobs += [(f"UI-Bot Teil {k + 1}", job_ui(k)) for k in range(UI_SHARDS)]
     jobs += [
+        ("Einstieg & Serie 390x844", job_flow(390, 844)),
+        ("Einstieg & Serie 360x640", job_flow(360, 640)),
         ("Audit 360x640", job_viewport(360, 640, 2, False)),
         ("personas.html", job_page("personas.html", "3. KI-Persona-, Regressions- & Daumen-Tests", 150)),
     ]
+    only = sys.argv[1] if len(sys.argv) > 1 else ""
+    if only:  # nur zum Entwickeln: python -u tests/run_all.py "Einstieg"
+        jobs = [j for j in jobs if only.lower() in j[0].lower()]
+        if not jobs:
+            say(f"Kein Testteil passt zu „{only}“.")
+            return 2
     workers = int(os.environ.get("CHRONO_TEST_WORKERS") or max(1, min(8, os.cpu_count() or 2)))
     say(f"\n{len(jobs)} Browser-Teile, bis zu {workers} gleichzeitig …")
     try:
@@ -821,6 +987,9 @@ def main():
         for e in all_errors:
             say(f"  - {e}")
         return 1
+    if only:
+        say(f"TEILLAUF „{only}“ grün ({time.time() - t0:.0f} s). Für einen Commit zählt nur der Volltest ohne Argument.")
+        return 0
     say(f"ALLE PRÜFUNGEN BESTANDEN (0 Fehler, {time.time() - t0:.0f} s)")
     return 0
 

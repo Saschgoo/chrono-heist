@@ -1,6 +1,6 @@
-# Chrono Heist: Game-Design v2.2
+# Chrono Heist: Game-Design v2.3
 
-Stand: 25.12.2026. Vollständig synchron mit `index.html`, `sw.js` (`chrono-heist-v7`), `manifest.webmanifest`, `capacitor.config.json` (`webDir: "www"`) und `tests/run_all.py`.
+Stand: 25.12.2026. Vollständig synchron mit `index.html`, `sw.js` (`chrono-heist-v8`), `manifest.webmanifest`, `capacitor.config.json` (`webDir: "www"`) und `tests/run_all.py`.
 
 ## Urteil
 
@@ -33,25 +33,35 @@ Hinweis zum Namen: „Chrono Heist“ ist durch einen Jam-Prototypen (2015) vorb
 - Reihenfolge je Tick: Klone → Spieler (inkl. `movePlayer` mit exploit-freier Kantenhilfe & Teleporter) → Schalter → Türen/Laser (inkl. `hold`) → Laser/Schild → Drohnen/Schild → Beute/`+`/Diamant → Sieg.
 - Drei unabhängige Sterne: **Entkommen**, **alle Beute**, **Par-Klonzahl** + **Gold-Zielzeit (`⚡` Blitz-Coup)**.
 
-## Inhalt (22 Level)
+## Inhalt (25 Level)
 
-### Kampagne (15 Level in 5 Kapiteln)
+### Kampagne (18 Level in 5 Kapiteln)
 | Kapitel | Level | Fokus |
 |---|---|---|
 | 1 · Der Einstieg | 1–3 | Laufen, Schalter/Tür, Schichtwechsel |
-| 2 · Tricks & Täuschung | 4–6 | Drohnen-Köder, 2 Schlüssel, Gitter-Übergabe (`8 s`) |
-| 3 · Hochsicherheit | 7–9 | Eigentor-Falle, Kettenreaktion, Der große Coup (`11 s`) |
-| 4 · Meisterklasse | 10–12 | Kreuzfeuer, Ablenkung, Meisterstück |
-| 5 · Chrono-Labor | 13–15 | Zeitgewinn (`7 s + 2×3 s`), Quanten-Sprung (`1↔2`, `hold`), Zeitherr (alle 9 Mechaniken) |
+| 2 · Tricks & Täuschung | 4–7 | Drohnen-Köder, 2 Schlüssel, *Durchgereicht* (Übergabe in Ruhe), Gitter-Übergabe (`8 s`) |
+| 3 · Hochsicherheit | 8–11 | Eigentor-Falle, Kettenreaktion, *Stafette* (Diamant über zwei Gitter), Der große Coup (`11 s`) |
+| 4 · Meisterklasse | 12–14 | Kreuzfeuer, Ablenkung, Meisterstück |
+| 5 · Chrono-Labor | 15–18 | Zeitgewinn (`7 s + 2×3 s`), *Kurzschluss* (Teleporter + Zeit-Schalter, ohne Klon), Quanten-Sprung (`1↔2`, `hold`), Zeitherr (alle 9 Mechaniken) |
+
+Kursiv: die drei Flow-Level aus v2.3. Sie nehmen je einer neuen Mechanik den Druck, bevor sie im nächsten Level mit anderen zusammenkommt.
 
 ### Tages-Coups (7 exklusive Level)
 `DAILY_LEVELS`: 8-Sekunden-Staffel, Doppel-Falle, Doppelblick, Schleusen-Staffel, Blitz-Coup, Zeit-Kurier, Warp-Staffel (rotieren deterministisch per Datum + Streak).
+
+## Einstieg, Spielgefühl & Heist-Serie (v2.3)
+
+- **Einstieg:** Erstspieler sehen Titel, einen Satz und einen Startknopf. Level 1 und 2 erklären sich über je einen kurzen Hinweis zur richtigen Zeit. Nach dem ersten Klon öffnet sich der Rest, mit einem Gratis-Dreh im Tages-Tresor.
+- **Sieg:** Portal-Zeitlupe, dann Stern für Stern mit steigendem Ton, zuletzt der Blitz-Coup. Bis 1,00 s daneben heißt es „Nur 0,18 s zu Gold. Jetzt knacken!“ und der Knopf wird zu „Gold holen“.
+- **Scheitern:** Neustart in 0,25 s, nach Lasertreffer 0,45 s. Eine neue Eingabe überspringt das Zurückspulen. Läuft die Zeit mit dem Diamanten kurz vor dem Portal ab, zeigt das Spiel, wie wenig gefehlt hat.
+- **Gefühl:** Hitstop, Kamerastoß und Funkenspur zum Portal beim Diamanten; der Klon löst sich nach dem Rewind sichtbar aus dir; mit Diamant wird die Musik treibender. Bei `prefers-reduced-motion` ohne Bewegungseffekte.
+- **Heist-Serie 🔥:** saubere Siege (3 Sterne in einem Lauf) hintereinander, jedes Level einmal pro Tag. Bonus: 1 ◆ bei 3 und 6, 2 ◆ bei 10 und dann alle 5. Fehlversuche kosten nichts; ein unsauberer Sieg lässt die Serie wackeln, sauber nachgespielt ist sie gerettet.
 
 ## Steuerung, UX & Retention (v2.1 / v2.2)
 
 - **Barrieren:** 3D-Wände mit Beton-Schraffur & Schatten, massive Chrom-Gitterstäbe (`=`), Panzer-Türen mit Warnstreifen/Schloss-Medaillon/grüner Schwelle, intensive Laser mit Wander-Knoten & grüner Aus-Linie.
 - **Steuerung:** Direkter Daumen-Stick (`deadzone=5`, `max=26`, `recenter=36`) + umschaltbares 4-Wege-Steuerkreuz (`#dpad`, auch auf Desktop/Tablet mit reservierter Zone) + Tastatur (`WASD`/Pfeile/`Space`/`R`/`Backspace`/`F`/`P`/`Esc`).
-- **Einstieg & Tools:** 3-Schritt-Start-Anleitung (`#tutModal` / `?`), gezieltes Klon-Löschen (`#cloneBar`), Ready-Timeline-Scrubber, Bestzeit-Geist (`save.ghost`), 8 Trophäen, eingebauter visueller **Tresor-Editor** (Codec v1/v2).
+- **Einstieg & Tools:** 3-Schritt-Anleitung auf Wunsch (`#tutModal` / `?`), gezieltes Klon-Löschen (`#cloneBar`), Ready-Timeline-Scrubber, Bestzeit-Geist (`save.ghost`), 8 Trophäen, eingebauter visueller **Tresor-Editor** (Codec v1/v2).
 - **Live-Replay-Links (`#r=…`):** Siegesläufe lassen sich als URL-Link teilen und direkt im **Replay-Kino (`#watchBar`)** abspielen (`Nochmal` / `Selbst knacken!`).
 - **Tages-Tresor (`#vaultModal`):** 3 tägliche Quests → Tokens `◆` (inkl. `+1 ◆`/Tag gratis) → **Slot-Automat** (mind. 1 Gadget garantiert) & **3×2-Memory** (3 Fehler frei + Perfekt-Bonus & Trostpreis) → 4 Taktik-Gadgets (`Chrono +3s`, `Phasen-Schild`, `Taktik-Spur`, `Zeitlupe 0,5×`). Fairness: `pure = !runUsedGadget` schützt 3. Stern, `⚡` Blitz-Coup & Bestzeit/Ghost.
 
@@ -60,11 +70,11 @@ Hinweis zum Namen: „Chrono Heist“ ist durch einen Jam-Prototypen (2015) vorb
 ```powershell
 python -u tests/run_all.py
 ```
-Prüft Statik/PWA/Capacitor, `tests/test.html` (122+ Prüfungen), `tests/personas.html` (30+ inkl. Schild, Determinismus & L-Ecken-Regression), `tests/ui.html` (alle 22 Level mit 7/7 Sternen & Gold), `390×844`, `360×640`, Desktop-D-Pad (`1024×768`), Slot/Memory-Abbruch-Safety und Live-Replay-Links.
+Prüft Statik/PWA/Capacitor, `tests/test.html` (140+ Prüfungen), `tests/personas.html` (30+ inkl. Schild, Determinismus & L-Ecken-Regression), `tests/ui.html` (alle 25 Level mit 7/7 Sternen & Gold), `390×844`, `360×640`, Desktop-D-Pad (`1024×768`), Slot/Memory-Abbruch-Safety, Live-Replay-Links, Einstieg, Sieges-Ablauf, Heist-Serie, Neustart-Tempo und reduzierte Bewegung.
 
 ## Nächste Schritte
 
 1. **Mit 5–10 echten Handy-Spielern testen** (Live-Link über GitHub Pages / Netlify, ohne Erklärung zuschauen).
 2. **Loop Heist und 5 Seconds Ago selbst spielen** und ehrlich vergleichen.
-3. Nach echtem Feedback: ggf. progressives Freischalten von Tresor/Daily nach Level 2–3, „Atem-Level“ (15 → ~25), Namenswechsel & Markenprüfung.
+3. Nach echtem Feedback: weitere Level (18 → ~25), Namenswechsel & Markenprüfung.
 4. Erst danach Capacitor-App-Build (`npm run cap:sync`) und Monetarisierung.

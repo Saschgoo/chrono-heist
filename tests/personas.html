@@ -32,10 +32,10 @@ const mkRng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed
     for(let t=0;t<L.loop&&!s.over;t++)s.step(0,-1);
     if(s.over==='win'){clean=false;log(false,'Persona Draufgänger gewinnt blind „'+L.name+'“');}
   }
-  log(clean,'Persona Draufgänger: Blindes Hochlaufen gewinnt keines der 21 Rätsel-Level (L2–L15 + D1–D7)');
+  log(clean,'Persona Draufgänger: Blindes Hochlaufen gewinnt keines der 24 Rätsel-Level (alle außer Level 1)');
 }
 
-// Persona 3: Chaos-Fuzzer über alle 22 Level
+// Persona 3: Chaos-Fuzzer über alle 25 Level
 {
   const rng=mkRng(424242);let okAll=true,badMsg='';
   for(const [i,L] of ALL.entries()){
@@ -55,7 +55,7 @@ const mkRng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed
     if(!okAll)break;
   }
   log(okAll,okAll?'Persona Chaos-Fuzzer: Alle '+ALL.length+' Level inkl. Klonen stabil, keine NaN/OOB':badMsg);
-  const runSeed=seed=>{const r=mkRng(seed),s=new Sim(LEVELS[LEVELS.length-1],[]);for(let t=0;t<200&&!s.over;t++){const a=r()*Math.PI*2;s.step(Math.cos(a),Math.sin(a));}return JSON.stringify(s.snap());};
+  const runSeed=seed=>{const r=mkRng(seed),s=new Sim(LEVELS[14],[]);for(let t=0;t<200&&!s.over;t++){const a=r()*Math.PI*2;s.step(Math.cos(a),Math.sin(a));}return JSON.stringify(s.snap());};
   log(runSeed(99)===runSeed(99),'Persona Chaos-Fuzzer: Deterministische Wiederholbarkeit in Level 15 „Zeitherr“');
 }
 
@@ -153,7 +153,7 @@ function runHumanPlan(L,seed){
   return{ok:sim.over==='win',why:sim.over||'Ende'};
 }
 {
-  const targets=[[1,7,'Level 2'],[5,7,'Level 6'],[8,6,'Level 9'],[10,6,'Level 11'],[11,6,'Level 12'],[12,6,'Level 13'],[13,6,'Level 14'],[14,6,'Level 15']];
+  const targets=[[1,7,'Level 2'],[5,7,'Level 6'],[8,6,'Level 9'],[10,6,'Level 11'],[11,6,'Level 12'],[12,6,'Level 13'],[13,6,'Level 14'],[14,6,'Level 15'],[15,7,'Flow „Durchgereicht“'],[16,7,'Flow „Stafette“'],[17,7,'Flow „Kurzschluss“']];
   for(const [idx,need,label] of targets){
     const L=prepare(LEVELS[idx]);let wins=0;const fails=[];
     for(let seed=101;seed<=108;seed++){const r=runHumanPlan(L,seed);if(r.ok)wins++;else fails.push(`${seed}:${r.why}`);}
@@ -165,7 +165,10 @@ function runHumanPlan(L,seed){
     {idx:10,label:'Level 11',pt:[6,1],other:[4,1],check:'hand+bait',di:0},
     {idx:11,label:'Level 12',pt:[6,1],other:[4,1],check:'hand+bait',di:0},
     {idx:13,label:'Level 14',pt:[6,1],other:[4,1],check:'hand'},
-    {idx:14,label:'Level 15',pt:[6,1],other:[4,1],check:'hand+bait',di:0}
+    {idx:14,label:'Level 15',pt:[6,1],other:[4,1],check:'hand+bait',di:0},
+    {idx:15,label:'Durchgereicht',pt:[5,1],other:[3,1],check:'hand'},
+    {idx:16,label:'Stafette rechts',pt:[6,1],other:[4,1],check:'hand'},
+    {idx:16,label:'Stafette links',pt:[4,1],other:[2,1],check:'hand'}
   ];
   for(const m of marginSpecs){
     const L=prepare(LEVELS[m.idx]),sim=new Sim(L,[]);
